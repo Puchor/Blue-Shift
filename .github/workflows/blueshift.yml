@@ -98,7 +98,7 @@ jobs:
           New-Item -ItemType Directory -Force test/Save, song | Out-Null
           Set-Content test/Save/Preferences.ini "[Options]`nWindowed=0`nFullscreenIsBorderlessWindow=1`nVideoRenderers=opengl`nSoundDrivers=Null`nBackgroundControllerInput=1"
           $downloads = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
-          Set-Content song/x.sm "#TITLE:Hello;" -NoNewline
+          Set-Content song/x.sm "#TITLE:Hello;" -NoNewline; Copy-Item song/x.sm song/曲.sm
           Compress-Archive -Force song "$downloads/plain.zip"
           Copy-Item "$downloads/plain.zip" "$downloads/曲 é.zip"
           Set-Content "$downloads/plain.zip" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3`r`nReferrerUrl=https://zenius-i-vanisher.com/v5.2/viewsimfile.php?simfileid=1`r`nHostUrl=https://files.example.com/a.zip"
@@ -120,7 +120,7 @@ jobs:
           Write-Host "game in front: $([U.W]::GetForegroundWindow() -eq $p.MainWindowHandle)  exited: $($p.HasExited)"
           foreach ($i in 0..4) { [U.W]::SetCursorPos(500 + 20 * $i, 400) | Out-Null; [U.W]::mouse_event(1, 3, 3, 0, 0); Start-Sleep -Milliseconds 300 }
           [U.W]::SetCursorPos(100, 100) | Out-Null; Start-Sleep 1
-          [U.W]::SetCursorPos(700, 500) | Out-Null; Start-Sleep 1
+          [U.W]::SetCursorPos(700, 500) | Out-Null; Start-Sleep 15
           $n.Kill()
           if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { $p.Kill() } }
           Start-Sleep 2
@@ -133,10 +133,17 @@ jobs:
           $bad = @()
           if ($after -notmatch "WINTEST mouse \| [1-9]") { $bad += "no cursor over the window in the background" }
           if ($text -notmatch "mouse \| -\d{4,}") { $bad += "the cursor stays when the mouse leaves" }
-          if ($text -notmatch "plain.zip \| \d+ \| zenius-i-vanisher.com \| 1 \| #TITLE:Hello") { $bad += "downloads folder" }
+          if ($text -notmatch "plain.zip \| \d+ \| zenius-i-vanisher.com \| 2 \| #TITLE:Hello") { $bad += "downloads folder" }
           if ($text -notmatch "曲 é.zip") { $bad += "file names in other languages" }
           if ($text -match "archive \| later.zip") { $bad += "unfinished download listed" }
           if ($text -notmatch "refused \| false \| false \| false") { $bad += "opened a page that isn't allowed" }
+          foreach ($i in 1, 2) { foreach ($s in "x.sm", "曲.sm") {
+            if ((Get-Content -LiteralPath "test/Songs/Test $i/song/$s" -ErrorAction SilentlyContinue) -ne "#TITLE:Hello;") { $bad += "unpacking: Test $i $s" }
+          } }
+          if ($text -notmatch "web \| 200 \| nil \| \d{6,} \| true") { $bad += "download from the internet" }
+          if ((Get-ChildItem -Recurse test/Themes/Web -Filter metrics.ini -ErrorAction SilentlyContinue).Count -lt 1) { $bad += "unpacking a download" }
+          if ($text -notmatch "WINTEST finished") { $bad += "the test itself did not finish" }
+          Get-ChildItem -Recurse -Name test/Songs | Select-Object -First 20 | ForEach-Object { Write-Host "Songs: $_" }
           $steam = (Get-Content $asked -ErrorAction SilentlyContinue) -join " "
           if ($steam -notmatch "forceinputappid/3123456789.*forceinputappid/0") { $bad += "Steam: $steam" }
           foreach ($b in $bad) { Write-Host "::error::$b" }
