@@ -1,5 +1,6 @@
 #include "StepMania.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <utility>
 
@@ -7,6 +8,7 @@
 #include "EnumHelper.h"
 #include "GameConstantsAndTypes.h"
 #include "GameInput.h"
+#include "PadCombos.h"
 #include "PlayerNumber.h"
 #include "Preference.h"
 #include "RageException.h"
@@ -161,6 +163,19 @@ static void StoreActualGraphicOptions() {
     PREFSMAN->m_iDisplayWidth.Set(params.width);
     PREFSMAN->m_iDisplayHeight.Set(params.height);
   }
+
+  // A borderless window takes the shape of its display. Lay out the theme for
+  // that shape too, or everything would be stretched.
+  if (params.bWindowIsFullscreenBorderless && params.height > 0) {
+    const float fAspect = static_cast<float>(params.width) / params.height;
+    if (std::abs(fAspect - PREFSMAN->m_fDisplayAspectRatio) > 0.01f) {
+      PREFSMAN->m_fDisplayAspectRatio.Set(fAspect);
+      if (THEME != nullptr) {
+        THEME->UpdateLuaGlobals();
+        THEME->ReloadSubscribers();
+      }
+    }
+  }
   PREFSMAN->m_iDisplayColorDepth.Set(params.bpp);
   if (PREFSMAN->m_iRefreshRate != REFRESH_DEFAULT) {
     PREFSMAN->m_iRefreshRate.Set(params.rate);
@@ -307,6 +322,9 @@ void ShutdownGame() {
   Dialog::Shutdown();
   RageUtil::SafeDelete(LUADEBUG);
   RageUtil::SafeDelete(LOG);
+  if (FILEMAN) {
+    FILEMAN->CancelUnzip();
+  }
   RageUtil::SafeDelete(FILEMAN);
   RageUtil::SafeDelete(LUA);
   RageUtil::SafeDelete(HOOKS);
@@ -1196,6 +1214,16 @@ bool HandleGlobalInputs(const InputEventPlus& input) {
     return true;
   }
 
+  // Ctrl+Shift+T: back to the theme that came with the game, in case another
+  // theme is broken or has no way to switch themes.
+  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_Ct) && bIsShiftHeld &&
+      bIsCtrlHeld) {
+    const std::string sDefault = PREFSMAN->m_sDefaultTheme;
+    if (THEME->IsThemeSelectable(sDefault)) {
+      GameLoop::ChangeTheme(sDefault);
+    }
+    return true;
+  }
   if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_PAUSE)) {
     Message msg("ToggleConsoleDisplay");
     MESSAGEMAN->Broadcast(msg);
@@ -1281,6 +1309,28 @@ bool HandleGlobalInputs(const InputEventPlus& input) {
   return false;
 }
 
+static std::vector<std::pair<GameButton, PlayerNumber>> g_QueuedMenuButtons;
+
+void StepMania::QueueMenuButton(GameButton gb, PlayerNumber pn) {
+  g_QueuedMenuButtons.push_back({gb, pn});
+}
+
+static void SendQueuedMenuButtons() {
+  std::vector<std::pair<GameButton, PlayerNumber>> vButtons;
+  vButtons.swap(g_QueuedMenuButtons);
+  for (const auto& [gb, pn] : vButtons) {
+    for (const InputEventType type : {IET_FIRST_PRESS, IET_RELEASE}) {
+      InputEventPlus input;
+      input.type = type;
+      input.GameI = GameInput((GameController)pn, gb);
+      input.MenuI = gb;
+      input.pn = pn;
+      input.mp = MultiPlayer_Invalid;
+      SCREENMAN->Input(input);
+    }
+  }
+}
+
 void HandleInputEvents(float fDeltaTime) {
   INPUTFILTER->Update(fDeltaTime);
 
@@ -1296,13 +1346,35 @@ void HandleInputEvents(float fDeltaTime) {
   std::vector<InputEvent> ieArray;
   INPUTFILTER->GetInputEvents(ieArray);
 
-  // If we don't have focus, discard input.
+  SendQueuedMenuButtons();
+
+  // If we don't have focus, discard input. Pads and controllers may opt out of
+  // this, so that a second monitor can be used while playing.
   if (!HOOKS->AppHasFocus()) {
-    return;
+    if (!PREFSMAN->m_bBackgroundControllerInput) {
+      return;
+    }
+    ieArray.erase(
+        std::remove_if(
+            ieArray.begin(), ieArray.end(),
+            [](const InputEvent& ie) { return !ie.di.IsJoystick(); }),
+        ieArray.end());
   }
 
   if (!ieArray.empty()) {
     GameLoop::ResetInputIdleTimer();
+  }
+
+  // Dance pads without extra buttons. Not while dancing, of course.
+  const auto SendToScreen = [](const InputEventPlus& input) {
+    INPUTQUEUE->RememberInput(input);
+    SCREENMAN->Input(input);
+  };
+  const bool bCombos = !INPUTMAPPER->IsGameplayContext();
+  if (bCombos) {
+    PadCombos::Update(SendToScreen);
+  } else {
+    PadCombos::Reset();
   }
 
   for (unsigned i = 0; i < ieArray.size(); i++) {
@@ -1362,7 +1434,6 @@ void HandleInputEvents(float fDeltaTime) {
       input.pn = INPUTMAPPER->ControllerToPlayerNumber(input.GameI.controller);
     }
 
-    INPUTQUEUE->RememberInput(input);
 
     // When a GameButton is pressed, stop repeating other keys on the same
     // controller.
@@ -1385,7 +1456,11 @@ void HandleInputEvents(float fDeltaTime) {
       input.MenuI = GAME_BUTTON_BACK;
     }
 
-    SCREENMAN->Input(input);
+    if (bCombos && PadCombos::Handle(input, SendToScreen)) {
+      continue;
+    }
+
+    SendToScreen(input);
   }
 
   if (ArchHooks::GetAndClearToggleWindowed()) {

@@ -673,7 +673,8 @@ void InputHandler_DInput::UpdateBuffered(
     return;
   }
 
-  if (GetForegroundWindow() != GraphicsWindow::GetHwnd()) {
+  if (GetForegroundWindow() != GraphicsWindow::GetHwnd() &&
+      !(IsJoystick(device.dev) && PREFSMAN->m_bBackgroundControllerInput)) {
     // Discard input when not focused, and release all keys.
     INPUTFILTER->ResetDevice(device.dev);
     return;

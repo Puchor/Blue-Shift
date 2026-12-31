@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <chrono>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -40,7 +41,12 @@ NetworkManager* NETWORK =
 Preference<bool> NetworkManager::httpEnabled(
     "HttpEnabled", true, nullptr, PreferenceType::Immutable);
 Preference<std::string> NetworkManager::httpAllowHosts(
-    "HttpAllowHosts", "*.groovestats.com,*.itgmania.com", nullptr,
+    "HttpAllowHosts",
+    "*.groovestats.com,*.itgmania.com,"
+    "stepmaniaonline.net,*.stepmaniaonline.net,"
+    "zenius-i-vanisher.com,*.zenius-i-vanisher.com,"
+    "api.github.com,github.com,codeload.github.com,*.githubusercontent.com",
+    nullptr,
     PreferenceType::Immutable);
 
 static const char* HttpErrorCodeNames[] = {
@@ -332,8 +338,46 @@ HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
     req->transferTimeout = args.transferTimeout;
   }
 
-  if (args.onProgress) {
-    req->onProgressCallback = args.onProgress;
+  if (args.onProgress || useDownloadClient) {
+    // The library calls this over and over while it waits for data, and it does
+    // not always notice that the other side is gone. So only pass on real
+    // progress, and give up when nothing has arrived for a while.
+    struct Progress {
+      int current = -1;
+      int64_t received = 0;
+      std::chrono::steady_clock::time_point lastData;
+      std::chrono::steady_clock::time_point lastReport;
+    };
+    auto progress = std::make_shared<Progress>();
+    std::weak_ptr<ix::HttpRequestArgs> weakReq = req;
+    auto onProgress = args.onProgress;
+    req->onProgressCallback = [progress, weakReq, onProgress](
+                                  int current, int total) {
+      const auto now = std::chrono::steady_clock::now();
+      if (current == progress->current) {
+        if (now - progress->lastData > std::chrono::seconds(20)) {
+          if (auto r = weakReq.lock()) {
+            r->cancel = true;
+          }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return true;
+      }
+      // These are 32 bit numbers, and packs can be larger than that. When the
+      // size isn't known, they start over with every piece.
+      const uint32_t added =
+          static_cast<uint32_t>(current) - static_cast<uint32_t>(std::max(
+                                               progress->current, 0));
+      progress->received += added < 0x80000000u ? added : current;
+      progress->current = current;
+      progress->lastData = now;
+      if (onProgress && (current == total || now - progress->lastReport >
+                                                 std::chrono::milliseconds(50))) {
+        progress->lastReport = now;
+        return onProgress(progress->received, static_cast<uint32_t>(total));
+      }
+      return true;
+    };
   }
 
   {
@@ -358,11 +402,17 @@ HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
                     std::string errorMessage = "could not write to " +
                                                downloadFile->GetPath() + ": " +
                                                error;
-                    if (args.onFileError) {
+                    FILEMAN->Remove(downloadFilename);
+
+                    // Whoever asked for the file has to know that it won't come.
+                    if (args.onResponse) {
+                      auto failed = std::make_shared<ix::HttpResponse>(
+                          0, "", ix::HttpErrorCode::Cancelled,
+                          ix::WebSocketHttpHeaders(), "", errorMessage);
+                      args.onResponse(failed);
+                    } else if (args.onFileError) {
                       args.onFileError(errorMessage);
                     }
-
-                    FILEMAN->Remove(downloadFilename);
                     return;
                   }
                 }
@@ -685,7 +735,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
         lua_pushvalue(L, -1);
         onProgressRef = luaL_ref(L, LUA_REGISTRYINDEX);
 
-        args.onProgress = [p, onProgressRef](int current, int total) {
+        args.onProgress = [p, onProgressRef](int64_t current, int64_t total) {
           p->EnqueueMainThreadTask([current, total, onProgressRef]() {
             Lua* L = LUA->Get();
             handleProgress(L, current, total, onProgressRef);
@@ -1069,10 +1119,10 @@ class LunaNetworkManager : public Luna<NetworkManager> {
   }
 
   static void handleProgress(
-      Lua* L, int current, int total, int onProgressRef) {
+      Lua* L, int64_t current, int64_t total, int onProgressRef) {
     lua_rawgeti(L, LUA_REGISTRYINDEX, onProgressRef);
-    lua_pushinteger(L, current);
-    lua_pushinteger(L, total);
+    lua_pushnumber(L, static_cast<lua_Number>(current));
+    lua_pushnumber(L, static_cast<lua_Number>(total));
 
     std::string error = "Lua error in HTTP progress handler: ";
     LuaHelpers::RunScriptOnStack(L, error, 2, 0, true);

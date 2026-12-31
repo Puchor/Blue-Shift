@@ -1,6 +1,7 @@
 #ifndef RAGE_FILE_MANAGER_H
 #define RAGE_FILE_MANAGER_H
 
+#include <functional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -82,7 +83,14 @@ class RageFileManager {
   RageFileDriver* GetFileDriver(std::string sMountpoint);
   void ReleaseFileDriver(RageFileDriver* pDriver);
 
-  bool Unzip(const std::string& zipPath, std::string targetPath, int strip);
+  bool Unzip(
+      const std::string& zipPath, std::string targetPath, int strip,
+      const std::function<bool(unsigned, unsigned)>& onProgress = nullptr);
+  bool ListZip(const std::string& zipPath, std::vector<std::string>& vsOut);
+  // Unpack on another thread. Only one archive at a time.
+  bool StartUnzip(
+      const std::string& zipPath, const std::string& targetPath, int strip);
+  void CancelUnzip();
 
   // path protection
   void ProtectPath(const std::string& path);

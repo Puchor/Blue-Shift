@@ -3,6 +3,9 @@
 
 #include <string>
 
+#include "GameInput.h"
+#include "PlayerNumber.h"
+
 struct Game;
 class RageTimer;
 class VideoModeParams;
@@ -12,6 +15,9 @@ int sm_main(int argc, char* argv[]);
 /** @brief Utility functions for controlling the whole game. */
 namespace StepMania {
 void ApplyGraphicOptions();
+
+// Pretend that a menu button was pressed, during the next input update.
+void QueueMenuButton(GameButton gb, PlayerNumber pn);
 void ResetPreferences();
 void ResetGame();
 std::string GetInitialScreen();

@@ -53,6 +53,10 @@ inline float calcRandRRefresh(
     unsigned long iPixelClock, int iHTotal, int iVTotal) {
   // Pixel Clock divided by total pixels in mode,
   // not just those onscreen!
+  // Virtual displays don't have any timings.
+  if (iHTotal <= 0 || iVTotal <= 0) {
+    return 60;
+  }
   return (iPixelClock) / (iHTotal * iVTotal);
 }
 

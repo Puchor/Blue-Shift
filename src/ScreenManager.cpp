@@ -73,6 +73,9 @@
 #include "InputEventPlus.h"
 #include "LuaManager.h"
 #include "MessageManager.h"
+#include "GameInput.h"
+#include "InputMapper.h"
+#include "StepMania.h"
 #include "PlayerNumber.h"
 #include "Preference.h"
 #include "RageDisplay.h"
@@ -918,6 +921,18 @@ class LunaScreenManager : public Luna<ScreenManager> {
     p->SetNewScreen(screen);
     COMMON_RETURN_SELF;
   }
+  /* SendMenuButton("Start", PLAYER_1): act as if that menu button was pressed.
+   * It arrives with the next input update, never while Lua is still running. */
+  static int SendMenuButton(T* p, lua_State* L) {
+    const GameButton gb =
+        StringToGameButton(INPUTMAPPER->GetInputScheme(), SArg(1));
+    const PlayerNumber pn = Enum::Check<PlayerNumber>(L, 2);
+    if (gb == GameButton_Invalid || gb >= GAME_BUTTON_NEXT) {
+      luaL_error(L, "SendMenuButton: %s is not a menu button", SArg(1));
+    }
+    StepMania::QueueMenuButton(gb, pn);
+    COMMON_RETURN_SELF;
+  }
   static int GetTopScreen(T* p, lua_State* L) {
     Actor* pScreen = p->GetTopScreen();
     if (pScreen != nullptr) {
@@ -986,6 +1001,7 @@ class LunaScreenManager : public Luna<ScreenManager> {
     ADD_METHOD(SetNewScreen);
     ADD_METHOD(GetTopScreen);
     ADD_METHOD(SystemMessage);
+    ADD_METHOD(SendMenuButton);
     ADD_METHOD(ScreenIsPrepped);
     ADD_METHOD(ScreenClassExists);
     ADD_METHOD(AddNewScreenToTop);

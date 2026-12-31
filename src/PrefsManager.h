@@ -171,6 +171,8 @@ class PrefsManager {
   Preference<bool> m_bShowStats;
   Preference<bool> m_bShowBanners;
   Preference<bool> m_bShowMouseCursor;
+  // Keep reading dance pads and controllers while another window is focused.
+  Preference<bool> m_bBackgroundControllerInput;
 
   Preference<bool> m_bHiddenSongs;
   Preference<bool> m_bVsync;

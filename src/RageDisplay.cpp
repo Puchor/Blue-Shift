@@ -83,6 +83,35 @@ std::string RageDisplay::SetVideoMode(
   std::string err;
   std::vector<std::string> vs;
 
+  /* A borderless window has to cover the whole display. The saved size may be
+   * stale: the desktop resolution may have changed, or the saved display may
+   * have been unplugged. */
+  if (p.bWindowIsFullscreenBorderless) {
+    DisplaySpecs specs;
+    this->GetDisplaySpecs(specs);
+    const DisplaySpec* pTarget = nullptr;
+    for (const DisplaySpec& spec : specs) {
+      if (spec.currentMode() == nullptr || spec.isVirtual()) {
+        continue;
+      }
+      if (spec.id() == p.sDisplayId) {
+        pTarget = &spec;
+        break;
+      }
+      // The primary display is the one at the origin.
+      const RectI& bounds = spec.currentBounds();
+      if (pTarget == nullptr || (bounds.left == 0 && bounds.top == 0)) {
+        pTarget = &spec;
+      }
+    }
+    if (pTarget != nullptr) {
+      p.sDisplayId = pTarget->id();
+      p.width = pTarget->currentMode()->width;
+      p.height = pTarget->currentMode()->height;
+      p.fDisplayAspectRatio = static_cast<float>(p.width) / p.height;
+    }
+  }
+
   if ((err = this->TryVideoMode(p, bNeedReloadTextures)) == "") {
     return std::string();
   }

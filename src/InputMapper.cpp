@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,11 @@
 static Preference<std::string> g_sLastSeenInputDevices(
     "LastSeenInputDevices", "");
 static Preference<bool> g_bAutoMapOnJoyChange("AutoMapOnJoyChange", true);
+// Lets one player dance on a pad while a friend joins with the only gamepad.
+static Preference<bool> g_bFirstGamepadIsPlayer2(
+    "FirstGamepadIsPlayer2", false);
+// Which device each joystick number was when it was last mapped.
+static Preference<std::string> g_sMappedJoysticks("MappedJoysticks", "");
 
 namespace {
 // lookup for efficiency from a DeviceInput to a GameInput
@@ -38,7 +44,109 @@ namespace {
 // UpdateTempDItoPI().
 std::map<DeviceInput, GameInput> g_tempDItoGI;
 
+// The reverse lookup. Unlike m_GItoDI this also holds the built-in gamepad
+// layout, which is never written to Keymaps.ini.
+std::map<GameInput, std::vector<DeviceInput>> g_tempGItoDI;
+
 PlayerNumber g_JoinControllers;
+
+// True while a song is being played. Gamepad face buttons are arrows then, and
+// confirm/cancel everywhere else.
+bool g_bGameplayContext = false;
+
+// Buttons that screens should see as pressed or released, whatever they really
+// are; see PadCombos.
+std::map<GameInput, bool> g_PretendState;
+
+// Which of the connected joysticks are gamepads.
+std::set<InputDevice> g_Gamepads;
+
+/* Buttons of a gamepad whose layout is known. Gamepads are usable without any
+ * setup: every button that the player has not mapped by hand gets the meaning
+ * it has in other PC games. */
+struct GamepadLayout {
+  const char* m_szRegex;  // matched against the device description
+  DeviceButton m_South, m_East, m_West, m_North;
+  DeviceButton m_L1, m_R1, m_L2, m_R2;
+  DeviceButton m_View, m_Menu;
+};
+
+const GamepadLayout g_GamepadLayouts[] = {
+    // Windows, anything that speaks XInput. This includes controllers that go
+    // through Steam Input. See InputHandler_DInput::UpdateXInput.
+    {"^XInput Device", JOY_BUTTON_1, JOY_BUTTON_2, JOY_BUTTON_3, JOY_BUTTON_4,
+     JOY_BUTTON_9, JOY_BUTTON_10, JOY_BUTTON_11, JOY_BUTTON_12, JOY_BUTTON_6,
+     JOY_BUTTON_5},
+#if defined(_WIN32)
+    // DualShock 4 and DualSense through DirectInput.
+    {"(^Wireless Controller$)|(DualSense)|(DUALSHOCK)", JOY_BUTTON_2,
+     JOY_BUTTON_3, JOY_BUTTON_1, JOY_BUTTON_4, JOY_BUTTON_5, JOY_BUTTON_6,
+     JOY_BUTTON_7, JOY_BUTTON_8, JOY_BUTTON_9, JOY_BUTTON_10},
+#else
+    // Linux evdev: buttons are numbered from BTN_SOUTH.
+    {"(X-?[Bb]ox)|(Steam Virtual Gamepad)|(Wireless Controller)|(DualSense)",
+     JOY_BUTTON_1, JOY_BUTTON_2, JOY_BUTTON_4, JOY_BUTTON_5, JOY_BUTTON_7,
+     JOY_BUTTON_8, JOY_BUTTON_9, JOY_BUTTON_10, JOY_BUTTON_11, JOY_BUTTON_12},
+#endif
+};
+
+const GamepadLayout* FindGamepadLayout(const std::string& sDescription) {
+  for (const GamepadLayout& layout : g_GamepadLayouts) {
+    Regex regex(layout.m_szRegex);
+    if (regex.Compare(sDescription)) {
+      return &layout;
+    }
+  }
+  return nullptr;
+}
+
+void GetGamepadButtons(
+    const GamepadLayout& pad, const InputScheme* pScheme, bool bGameplay,
+    std::vector<std::pair<DeviceButton, GameButton>>& out) {
+  out = {
+      {pad.m_Menu, GAME_BUTTON_START},
+      {pad.m_View, bGameplay ? GAME_BUTTON_BACK : GAME_BUTTON_SELECT},
+  };
+
+  if (bGameplay && pScheme->m_szName == std::string("dance")) {
+    out.insert(
+        out.end(), {{JOY_HAT_LEFT, DANCE_BUTTON_LEFT},
+                    {JOY_HAT_RIGHT, DANCE_BUTTON_RIGHT},
+                    {JOY_HAT_UP, DANCE_BUTTON_UP},
+                    {JOY_HAT_DOWN, DANCE_BUTTON_DOWN},
+                    {pad.m_West, DANCE_BUTTON_LEFT},
+                    {pad.m_East, DANCE_BUTTON_RIGHT},
+                    {pad.m_North, DANCE_BUTTON_UP},
+                    {pad.m_South, DANCE_BUTTON_DOWN},
+                    {pad.m_L1, DANCE_BUTTON_UPLEFT},
+                    {pad.m_R1, DANCE_BUTTON_UPRIGHT}});
+    return;
+  }
+  if (bGameplay && pScheme->m_szName == std::string("pump")) {
+    out.insert(
+        out.end(), {{pad.m_L1, PUMP_BUTTON_UPLEFT},
+                    {pad.m_R1, PUMP_BUTTON_UPRIGHT},
+                    {pad.m_L2, PUMP_BUTTON_DOWNLEFT},
+                    {pad.m_R2, PUMP_BUTTON_DOWNRIGHT},
+                    {pad.m_South, PUMP_BUTTON_CENTER}});
+    return;
+  }
+
+  out.insert(
+      out.end(), {{JOY_HAT_LEFT, GAME_BUTTON_MENULEFT},
+                  {JOY_HAT_RIGHT, GAME_BUTTON_MENURIGHT},
+                  {JOY_HAT_UP, GAME_BUTTON_MENUUP},
+                  {JOY_HAT_DOWN, GAME_BUTTON_MENUDOWN},
+                  {JOY_LEFT, GAME_BUTTON_MENULEFT},
+                  {JOY_RIGHT, GAME_BUTTON_MENURIGHT},
+                  {JOY_UP, GAME_BUTTON_MENUUP},
+                  {JOY_DOWN, GAME_BUTTON_MENUDOWN},
+                  {pad.m_South, GAME_BUTTON_START},
+                  {pad.m_East, GAME_BUTTON_BACK},
+                  {pad.m_North, GAME_BUTTON_SELECT},
+                  {pad.m_L1, GAME_BUTTON_EFFECT_DOWN},
+                  {pad.m_R1, GAME_BUTTON_EFFECT_UP}});
+}
 };  // namespace
 
 InputMapper* INPUTMAPPER =
@@ -312,6 +420,14 @@ static const AutoMappings g_AutoMappings[] = {
         AutoMappingEntry(0, JOY_BUTTON_26, GAME_BUTTON_START, true),
         AutoMappingEntry(0, JOY_BUTTON_21, GAME_BUTTON_BACK, true),
         AutoMappingEntry(0, JOY_BUTTON_22, GAME_BUTTON_COIN, true)),
+    AutoMappings(
+        "dance",
+        "L-TEK",  // must come before the more general "Dance " below
+        "L-TEK Dance Pad",
+        AutoMappingEntry(0, JOY_BUTTON_1, DANCE_BUTTON_LEFT, false),
+        AutoMappingEntry(0, JOY_BUTTON_2, DANCE_BUTTON_RIGHT, false),
+        AutoMappingEntry(0, JOY_BUTTON_3, DANCE_BUTTON_UP, false),
+        AutoMappingEntry(0, JOY_BUTTON_4, DANCE_BUTTON_DOWN, false)),
     AutoMappings(
         "dance",
         "Dance ",                     // Notice extra space at end
@@ -635,7 +751,16 @@ void InputMapper::ApplyMapping(
   }
 }
 
-void InputMapper::AutoMapJoysticksForCurrentGame() {
+static std::string JoystickKey(const InputDeviceInfo& device) {
+  return ssprintf("%d=", device.id - DEVICE_JOY1) + device.sDesc;
+}
+
+void InputMapper::AutoMapJoysticksForCurrentGame(bool bKeepKnown) {
+  std::vector<std::string> vsKeep;
+  if (bKeepKnown) {
+    split(g_sMappedJoysticks, "|", vsKeep);
+  }
+
   std::vector<InputDeviceInfo> vDevices;
   INPUTMAN->GetDevicesAndDescriptions(vDevices);
 
@@ -684,6 +809,18 @@ void InputMapper::AutoMapJoysticksForCurrentGame() {
   for (const InputDeviceInfo& device : vDevices) {
     InputDevice id = device.id;
     const std::string& sDescription = device.sDesc;
+    if (!IsJoystick(id) || IsGamepad(sDescription)) {
+      continue;  // gamepads have a built-in layout and need no mapping
+    }
+
+    if (std::find(vsKeep.begin(), vsKeep.end(), JoystickKey(device)) !=
+        vsKeep.end()) {
+      // Same device in the same place as before. Whatever it is mapped to now
+      // may have been set by hand, so leave it alone.
+      iNumJoysticksMapped++;
+      continue;
+    }
+
     for (const AutoMappings& mapping : vAutoMappings) {
       Regex regex(mapping.m_sDriverRegex);
       if (!regex.Compare(sDescription)) {
@@ -706,8 +843,17 @@ void InputMapper::AutoMapJoysticksForCurrentGame() {
       ApplyMapping(mapping.m_vMaps, gc, id);
 
       iNumJoysticksMapped++;
+      break;  // one mapping per device; the first match is the most specific
     }
   }
+
+  std::vector<std::string> vsMapped;
+  for (const InputDeviceInfo& device : vDevices) {
+    if (IsJoystick(device.id)) {
+      vsMapped.push_back(JoystickKey(device));
+    }
+  }
+  g_sMappedJoysticks.Set(join("|", vsMapped));
 }
 
 void InputMapper::SetInputScheme(const InputScheme* pInputScheme) {
@@ -798,6 +944,8 @@ static LocalizedString AUTOMAPPING_ALL_JOYSTICKS(
     "InputMapper", "Auto-mapping all joysticks.");
 bool InputMapper::CheckForChangedInputDevicesAndRemap(
     std::string& sMessageOut) {
+  RefreshGamepads();
+
   // Only check for changes in joysticks since that's all we know how to remap.
 
   // update last seen joysticks
@@ -846,7 +994,7 @@ bool InputMapper::CheckForChangedInputDevicesAndRemap(
 
   if (g_bAutoMapOnJoyChange) {
     sMessageOut += AUTOMAPPING_ALL_JOYSTICKS.GetValue();
-    AutoMapJoysticksForCurrentGame();
+    AutoMapJoysticksForCurrentGame(true);
     SaveMappingsToDisk();
     MESSAGEMAN->Broadcast(Message_AutoJoyMappingApplied);
   }
@@ -889,6 +1037,8 @@ bool InputMapper::IsMapped(const DeviceInput& DeviceI) const {
 void InputMapper::UpdateTempDItoGI() {
   // repopulate g_tempDItoGI
   g_tempDItoGI.clear();
+  g_tempGItoDI.clear();
+  g_Gamepads.clear();
   FOREACH_ENUM(GameController, n) {
     FOREACH_ENUM(GameButton, b) {
       for (int s = 0; s < NUM_GAME_TO_DEVICE_SLOTS; s++) {
@@ -898,15 +1048,92 @@ void InputMapper::UpdateTempDItoGI() {
         }
 
         g_tempDItoGI[DeviceI] = GameInput(n, b);
+        g_tempGItoDI[GameInput(n, b)].push_back(DeviceI);
       }
     }
   }
+
+  // Add the built-in layout for the gamepads that are plugged in. Mappings that
+  // the player made always win.
+  if (INPUTMAN == nullptr || m_pInputScheme == nullptr) {
+    return;
+  }
+
+  std::vector<InputDeviceInfo> vDevices;
+  INPUTMAN->GetDevicesAndDescriptions(vDevices);
+  int iGamepad = g_bFirstGamepadIsPlayer2 ? 1 : 0;
+  for (const InputDeviceInfo& device : vDevices) {
+    if (!IsJoystick(device.id)) {
+      continue;
+    }
+    const GamepadLayout* pLayout = FindGamepadLayout(device.sDesc);
+    if (pLayout == nullptr) {
+      continue;
+    }
+
+    g_Gamepads.insert(device.id);
+
+    const GameController gc =
+        (GameController)(iGamepad % NUM_GameController);
+    iGamepad++;
+
+    std::vector<std::pair<DeviceButton, GameButton>> vButtons;
+    GetGamepadButtons(*pLayout, m_pInputScheme, g_bGameplayContext, vButtons);
+    for (const auto& [db, gb] : vButtons) {
+      const DeviceInput DeviceI(device.id, db);
+      if (g_tempDItoGI.find(DeviceI) != g_tempDItoGI.end()) {
+        continue;
+      }
+      g_tempDItoGI[DeviceI] = GameInput(gc, gb);
+      g_tempGItoDI[GameInput(gc, gb)].push_back(DeviceI);
+    }
+  }
+}
+
+void InputMapper::SetGameplayContext(bool bGameplay) {
+  if (g_bGameplayContext == bGameplay) {
+    return;
+  }
+  g_bGameplayContext = bGameplay;
+  UpdateTempDItoGI();
+}
+
+void InputMapper::RefreshGamepads() { UpdateTempDItoGI(); }
+
+bool InputMapper::IsGamepadDevice(InputDevice id) const {
+  return g_Gamepads.find(id) != g_Gamepads.end();
+}
+
+void InputMapper::PretendState(const GameInput& GameI, bool bDown) {
+  g_PretendState[GameI] = bDown;
+}
+
+void InputMapper::StopPretending(const GameInput& GameI) {
+  g_PretendState.erase(GameI);
+}
+
+void InputMapper::StopPretending() { g_PretendState.clear(); }
+
+bool InputMapper::IsGameplayContext() const { return g_bGameplayContext; }
+
+bool InputMapper::IsGamepad(const std::string& sDescription) {
+  return FindGamepadLayout(sDescription) != nullptr;
+}
+
+const std::vector<DeviceInput>& InputMapper::GetDeviceInputs(
+    const GameInput& GameI) const {
+  static const std::vector<DeviceInput> s_Empty;
+  const auto it = g_tempGItoDI.find(GameI);
+  return it == g_tempGItoDI.end() ? s_Empty : it->second;
 }
 
 // return true if there is a mapping from device to pad
 bool InputMapper::DeviceToGame(
     const DeviceInput& DeviceI, GameInput& GameI) const {
-  GameI = g_tempDItoGI[DeviceI];
+  // Don't use operator[] here: it would add the button to the map, and IsMapped
+  // would call it mapped from then on.
+  const auto it = g_tempDItoGI.find(DeviceI);
+  GameI = it == g_tempDItoGI.end() ? GameInput() : it->second;
   return GameI.controller != GameController_Invalid;
 }
 
@@ -954,16 +1181,16 @@ bool InputMapper::IsBeingPressed(
   if (GameI.button == GameButton_Invalid) {
     return false;
   }
-  for (int i = 0; i < NUM_GAME_TO_DEVICE_SLOTS; i++) {
-    DeviceInput DeviceI;
-
-    if (GameToDevice(GameI, i, DeviceI)) {
-      if (mp != MultiPlayer_Invalid) {
-        DeviceI.device = MultiPlayerToInputDevice(mp);
-      }
-      if (INPUTFILTER->IsBeingPressed(DeviceI, pButtonState)) {
-        return true;
-      }
+  const auto pretend = g_PretendState.find(GameI);
+  if (pretend != g_PretendState.end()) {
+    return pretend->second;
+  }
+  for (DeviceInput DeviceI : GetDeviceInputs(GameI)) {
+    if (mp != MultiPlayer_Invalid) {
+      DeviceI.device = MultiPlayerToInputDevice(mp);
+    }
+    if (INPUTFILTER->IsBeingPressed(DeviceI, pButtonState)) {
+      return true;
     }
   }
 
@@ -999,12 +1226,8 @@ void InputMapper::RepeatStopKey(const GameInput& GameI) {
   if (GameI.button == GameButton_Invalid) {
     return;
   }
-  for (int i = 0; i < NUM_GAME_TO_DEVICE_SLOTS; i++) {
-    DeviceInput DeviceI;
-
-    if (GameToDevice(GameI, i, DeviceI)) {
-      INPUTFILTER->RepeatStopKey(DeviceI);
-    }
+  for (DeviceInput DeviceI : GetDeviceInputs(GameI)) {
+    INPUTFILTER->RepeatStopKey(DeviceI);
   }
 }
 
@@ -1025,14 +1248,11 @@ float InputMapper::GetSecsHeld(const GameInput& GameI, MultiPlayer mp) const {
   }
   float fMaxSecsHeld = 0;
 
-  for (int i = 0; i < NUM_GAME_TO_DEVICE_SLOTS; i++) {
-    DeviceInput DeviceI;
-    if (GameToDevice(GameI, i, DeviceI)) {
-      if (mp != MultiPlayer_Invalid) {
-        DeviceI.device = MultiPlayerToInputDevice(mp);
-      }
-      fMaxSecsHeld = std::max(fMaxSecsHeld, INPUTFILTER->GetSecsHeld(DeviceI));
+  for (DeviceInput DeviceI : GetDeviceInputs(GameI)) {
+    if (mp != MultiPlayer_Invalid) {
+      DeviceI.device = MultiPlayerToInputDevice(mp);
     }
+    fMaxSecsHeld = std::max(fMaxSecsHeld, INPUTFILTER->GetSecsHeld(DeviceI));
   }
 
   return fMaxSecsHeld;
@@ -1057,11 +1277,8 @@ void InputMapper::ResetKeyRepeat(const GameInput& GameI) {
   if (GameI.button == GameButton_Invalid) {
     return;
   }
-  for (int i = 0; i < NUM_GAME_TO_DEVICE_SLOTS; i++) {
-    DeviceInput DeviceI;
-    if (GameToDevice(GameI, i, DeviceI)) {
-      INPUTFILTER->ResetKeyRepeat(DeviceI);
-    }
+  for (DeviceInput DeviceI : GetDeviceInputs(GameI)) {
+    INPUTFILTER->ResetKeyRepeat(DeviceI);
   }
 }
 
@@ -1081,12 +1298,8 @@ float InputMapper::GetLevel(const GameInput& GameI) const {
     return 0.f;
   }
   float fLevel = 0;
-  for (int i = 0; i < NUM_GAME_TO_DEVICE_SLOTS; i++) {
-    DeviceInput DeviceI;
-
-    if (GameToDevice(GameI, i, DeviceI)) {
-      fLevel = std::max(fLevel, INPUTFILTER->GetLevel(DeviceI));
-    }
+  for (DeviceInput DeviceI : GetDeviceInputs(GameI)) {
+    fLevel = std::max(fLevel, INPUTFILTER->GetLevel(DeviceI));
   }
   return fLevel;
 }

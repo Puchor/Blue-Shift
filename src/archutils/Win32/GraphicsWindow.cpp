@@ -1,5 +1,6 @@
 #include "GraphicsWindow.h"
 
+#include <algorithm>
 #include <windows.h>
 
 #include <set>
@@ -394,11 +395,18 @@ void GraphicsWindow::CreateGraphicsWindow(
   const int iHeight = WindowRect.bottom - WindowRect.top;
 
   int x = pos.x, y = pos.y;
-  /* If windowed and not fullscreen borderless, center the window on the primary
-   * display. Otherwise the window will be centered on the last display option
-   * that was hovered before selecting Windowed in Options*/
+  // If windowed and not fullscreen borderless, center the window on the chosen
+  // display, or on the primary display if that one is gone.
   if (p.windowed && !p.bWindowIsFullscreenBorderless) {
-    if (EnumDisplaySettingsEx(NULL, ENUM_CURRENT_SETTINGS, &devmode, 0) &&
+    const bool bHaveDisplay =
+        !p.sDisplayId.empty() &&
+        EnumDisplaySettingsEx(
+            p.sDisplayId.c_str(), ENUM_CURRENT_SETTINGS, &devmode, 0);
+    if (!bHaveDisplay) {
+      resetDeviceMode(devmode);
+    }
+    if ((bHaveDisplay ||
+         EnumDisplaySettingsEx(NULL, ENUM_CURRENT_SETTINGS, &devmode, 0)) &&
         deviceModeIsValid(devmode) && (devmode.dmFields & DM_POSITION)) {
       WindowRect.left = devmode.dmPosition.x;
       WindowRect.top = devmode.dmPosition.y;
@@ -408,6 +416,9 @@ void GraphicsWindow::CreateGraphicsWindow(
 
     x = WindowRect.left + (WindowRect.right - WindowRect.left - iWidth) / 2;
     y = WindowRect.top + (WindowRect.bottom - WindowRect.top - iHeight) / 2;
+    // Keep the title bar reachable when the window is taller than the display.
+    x = std::max<int>(x, WindowRect.left);
+    y = std::max<int>(y, WindowRect.top);
   }
 
   resetDeviceMode(devmode);

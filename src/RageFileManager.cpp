@@ -1,6 +1,11 @@
 #include "RageFileManager.h"
 
 #include <algorithm>
+#include <thread>
+#include <functional>
+#include <atomic>
+#include <fstream>
+#include <filesystem>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -126,16 +131,34 @@ void RageFileManager::ReleaseFileDriver(RageFileDriver* pDriver) {
   g_Mutex->Unlock();
 }
 
-size_t zipRead(void* pOpaque, mz_uint64 file_ofs, void* pBuf, size_t n) {
-  RageFile* f = static_cast<RageFile*>(pOpaque);
+/* Archives can be larger than 2 GB, which is more than RageFile can address.
+ * They are always plain files on the disk, so read them directly. */
+class ZipSource {
+ public:
+  bool Open(const std::string& sPath) {
+    m_Stream.open(
+        std::filesystem::u8path(FILEMAN->ResolvePath(sPath)),
+        std::ios::binary | std::ios::ate);
+    if (!m_Stream) {
+      return false;
+    }
+    m_iSize = static_cast<mz_uint64>(m_Stream.tellg());
+    return true;
+  }
+  mz_uint64 GetSize() const { return m_iSize; }
 
-  const int pos = f->Seek(file_ofs);
-  if (pos >= 0 && static_cast<uint64_t>(pos) != file_ofs) {
-    return 0;
+  static size_t Read(void* pOpaque, mz_uint64 iOffset, void* pBuf, size_t n) {
+    ZipSource* pThis = static_cast<ZipSource*>(pOpaque);
+    pThis->m_Stream.clear();
+    pThis->m_Stream.seekg(static_cast<std::streamoff>(iOffset));
+    pThis->m_Stream.read(static_cast<char*>(pBuf), n);
+    return static_cast<size_t>(pThis->m_Stream.gcount());
   }
 
-  return f->Read(pBuf, n);
-}
+ private:
+  std::ifstream m_Stream;
+  mz_uint64 m_iSize = 0;
+};
 
 size_t zipWriteFile(
     void* pOpaque, mz_uint64 file_ofs, const void* pBuf, size_t n) {
@@ -158,24 +181,115 @@ size_t zipWriteFile(
   return f->Write(pBuf, n);
 }
 
+/* Archives come from the internet. Refuse names that would end up outside of the
+ * target directory. */
+static bool IsSafeArchivePath(const std::string& sPath) {
+  if (sPath.empty() || sPath.front() == '/' ||
+      sPath.find(':') != std::string::npos) {
+    return false;
+  }
+  std::vector<std::string> vsParts;
+  split(sPath, "/", vsParts, true);
+  return std::find(vsParts.begin(), vsParts.end(), "..") == vsParts.end();
+}
+
+namespace {
+/* One archive is unpacked at a time, on its own thread: song packs can be
+ * several gigabytes, and the game has to stay responsive meanwhile. */
+struct UnzipJob {
+  std::thread thread;
+  std::atomic<unsigned> done{0};
+  std::atomic<unsigned> total{0};
+  std::atomic<bool> running{false};
+  std::atomic<bool> success{false};
+  std::atomic<bool> cancel{false};
+
+  ~UnzipJob() {
+    cancel = true;
+    if (thread.joinable()) {
+      thread.join();
+    }
+  }
+};
+UnzipJob g_UnzipJob;
+}  // namespace
+
+bool RageFileManager::ListZip(
+    const std::string& zipPath, std::vector<std::string>& vsOut) {
+  ZipSource zipFile;
+  if (!zipFile.Open(zipPath)) {
+    return false;
+  }
+  mz_zip_archive zip = {};
+  zip.m_pRead = ZipSource::Read;
+  zip.m_pIO_opaque = &zipFile;
+  if (!mz_zip_reader_init(&zip, zipFile.GetSize(), 0)) {
+    mz_zip_reader_end(&zip);
+    return false;
+  }
+  const mz_uint iCount = mz_zip_reader_get_num_files(&zip);
+  for (mz_uint i = 0; i < iCount; ++i) {
+    mz_zip_archive_file_stat info;
+    if (mz_zip_reader_file_stat(&zip, i, &info) && !info.m_is_directory) {
+      std::string sName(info.m_filename);
+      std::replace(sName.begin(), sName.end(), '\\', '/');
+      vsOut.push_back(sName);
+    }
+  }
+  mz_zip_reader_end(&zip);
+  return true;
+}
+
+bool RageFileManager::StartUnzip(
+    const std::string& zipPath, const std::string& targetPath, int strip) {
+  if (g_UnzipJob.running) {
+    return false;
+  }
+  if (g_UnzipJob.thread.joinable()) {
+    g_UnzipJob.thread.join();
+  }
+  g_UnzipJob.done = 0;
+  g_UnzipJob.total = 0;
+  g_UnzipJob.success = false;
+  g_UnzipJob.cancel = false;
+  g_UnzipJob.running = true;
+  g_UnzipJob.thread = std::thread([this, zipPath, targetPath, strip]() {
+    g_UnzipJob.success = this->Unzip(
+        zipPath, targetPath, strip, [](unsigned done, unsigned total) {
+          g_UnzipJob.done = done;
+          g_UnzipJob.total = total;
+          return !g_UnzipJob.cancel;
+        });
+    g_UnzipJob.running = false;
+  });
+  return true;
+}
+
+void RageFileManager::CancelUnzip() {
+  g_UnzipJob.cancel = true;
+  if (g_UnzipJob.thread.joinable()) {
+    g_UnzipJob.thread.join();
+  }
+}
+
 bool RageFileManager::Unzip(
-    const std::string& zipPath, std::string targetPath, int strip) {
+    const std::string& zipPath, std::string targetPath, int strip,
+    const std::function<bool(unsigned, unsigned)>& onProgress) {
   if (targetPath.empty() || targetPath.back() != '/') {
     targetPath.push_back('/');
   }
 
-  RageFile zipFile;
-  if (!zipFile.Open(zipPath, RageFile::READ)) {
-    std::string error = zipFile.GetError();
-    LOG->Warn("Could not unzip %s: %s", zipPath.c_str(), error.c_str());
+  ZipSource zipFile;
+  if (!zipFile.Open(zipPath)) {
+    LOG->Warn("Could not open %s", zipPath.c_str());
     return false;
   }
 
   mz_zip_archive zip = {};
-  zip.m_pRead = zipRead;
+  zip.m_pRead = ZipSource::Read;
   zip.m_pIO_opaque = &zipFile;
 
-  if (!mz_zip_reader_init(&zip, zipFile.GetFileSize(), 0)) {
+  if (!mz_zip_reader_init(&zip, zipFile.GetSize(), 0)) {
     LOG->Warn(
         "Could not unzip %s: %s", zipPath.c_str(),
         mz_zip_get_error_string(zip.m_last_error));
@@ -187,6 +301,11 @@ bool RageFileManager::Unzip(
   mz_uint file_count = mz_zip_reader_get_num_files(&zip);
 
   for (mz_uint fileIndex = 0; fileIndex < file_count; fileIndex++) {
+    if (onProgress && !onProgress(fileIndex, file_count)) {
+      success = false;
+      break;
+    }
+
     mz_zip_archive_file_stat info;
     if (!mz_zip_reader_file_stat(&zip, fileIndex, &info)) {
       LOG->Warn(
@@ -197,6 +316,13 @@ bool RageFileManager::Unzip(
     }
 
     std::string filename(info.m_filename);
+    // Some archivers on Windows write backslashes.
+    std::replace(filename.begin(), filename.end(), '\\', '/');
+    if (!IsSafeArchivePath(filename)) {
+      LOG->Warn(
+          "Skipping unsafe path in %s: %s", zipPath.c_str(), filename.c_str());
+      continue;
+    }
     if (filename.back() == '/') {
       filename.pop_back();
     }
@@ -224,7 +350,7 @@ bool RageFileManager::Unzip(
     } else {
       RageFile f;
       if (!f.Open(filepath, RageFile::WRITE | RageFile::STREAMED)) {
-        std::string error = zipFile.GetError();
+        std::string error = f.GetError();
         LOG->Warn("Could not write to %s: %s", filepath.c_str(), error.c_str());
         success = false;
         break;
@@ -1363,6 +1489,40 @@ class LunaRageFileManager : public Luna<RageFileManager> {
     return 1;
   }
 
+  // ListZip("/Downloads/x.zip") -> table of file names, or nil if it's damaged
+  static int ListZip(T* p, lua_State* L) {
+    std::vector<std::string> vsFiles;
+    if (!p->ListZip(SArg(1), vsFiles)) {
+      lua_pushnil(L);
+      return 1;
+    }
+    LuaHelpers::CreateTableFromArray(vsFiles, L);
+    return 1;
+  }
+  // StartUnzip(zip, target, strip) -> false if another one is still running
+  static int StartUnzip(T* p, lua_State* L) {
+    const int iStrip = lua_gettop(L) >= 3 ? IArg(3) : 0;
+    lua_pushboolean(L, p->StartUnzip(SArg(1), SArg(2), iStrip));
+    return 1;
+  }
+  // GetUnzipStatus() -> running, files done, files total, success
+  static int GetUnzipStatus(T* p, lua_State* L) {
+    lua_pushboolean(L, g_UnzipJob.running);
+    lua_pushinteger(L, g_UnzipJob.done);
+    lua_pushinteger(L, g_UnzipJob.total);
+    lua_pushboolean(L, g_UnzipJob.success);
+    return 4;
+  }
+  // Scripts may only delete what they have downloaded.
+  static int RemoveDownload(T* p, lua_State* L) {
+    const std::string sName = SArg(1);
+    const bool bSafe = !sName.empty() &&
+                       sName.find_first_of("/\\:*?") == std::string::npos &&
+                       sName.find("..") == std::string::npos;
+    lua_pushboolean(L, bSafe && p->Remove("/Downloads/" + sName));
+    return 1;
+  }
+
   LunaRageFileManager() {
     ADD_METHOD(Copy);
     ADD_METHOD(DoesFileExist);
@@ -1370,6 +1530,10 @@ class LunaRageFileManager : public Luna<RageFileManager> {
     ADD_METHOD(GetHashForFile);
     ADD_METHOD(GetDirListing);
     ADD_METHOD(Unzip);
+    ADD_METHOD(RemoveDownload);
+    ADD_METHOD(ListZip);
+    ADD_METHOD(StartUnzip);
+    ADD_METHOD(GetUnzipStatus);
   }
 };
 

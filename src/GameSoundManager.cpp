@@ -852,6 +852,12 @@ class LunaGameSoundManager : public Luna<GameSoundManager> {
     return 1;
   }
 
+  // Use the SoundVolume preference right away.
+  static int ApplyVolume(T* p, lua_State* L) {
+    SOUNDMAN->SetMixVolume();
+    COMMON_RETURN_SELF;
+  }
+
   LunaGameSoundManager() {
     ADD_METHOD(DimMusic);
     ADD_METHOD(PlayOnce);
@@ -860,6 +866,7 @@ class LunaGameSoundManager : public Luna<GameSoundManager> {
     ADD_METHOD(PlayMusicPart);
     ADD_METHOD(StopMusic);
     ADD_METHOD(IsTimingDelayed);
+    ADD_METHOD(ApplyVolume);
   }
 };
 

@@ -1079,6 +1079,7 @@ void ScreenGameplay::InitSongQueues() {
 }
 
 ScreenGameplay::~ScreenGameplay() {
+  INPUTMAPPER->SetGameplayContext(false);
   GAMESTATE->m_AdjustTokensBySongCostForFinalStageCheck = true;
   if (this->IsFirstUpdate()) {
     /* We never received any updates. That means we were deleted without being
@@ -1739,6 +1740,7 @@ void ScreenGameplay::BeginScreen() {
     return;
   }
 
+  INPUTMAPPER->SetGameplayContext(true);
   ScreenWithMenuElements::BeginScreen();
 
   SOUND->PlayOnceFromAnnouncer("gameplay intro");  // crowd cheer

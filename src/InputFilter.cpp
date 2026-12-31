@@ -5,13 +5,16 @@
 #include "InputMapper.h"
 #include "LuaManager.h"
 #include "Preference.h"
+#include "RageDisplay.h"
 #include "RageInput.h"
 #include "RageInputDevice.h"
 #include "RageLog.h"
 #include "RageThreads.h"
 #include "RageTimer.h"
+#include "RageTypes.h"
 #include "RageUtil.h"
 // for mouse stuff: -aj
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -471,21 +474,29 @@ void InputFilter::UpdateMouseWheel(float _fZ) { m_MouseCoords.fZ = _fZ; }
 /** @brief Allow Lua to have access to InputFilter. */
 class LunaInputFilter : public Luna<InputFilter> {
  public:
+  // The preferences may not match the window: the player can resize it, and a
+  // borderless window always has the size of the display.
+  static RageVector2 GetWindowSize() {
+    const ActualVideoModeParams& params = DISPLAY->GetActualVideoModeParams();
+    return RageVector2(
+        std::max<float>(params.windowWidth, 1),
+        std::max<float>(params.windowHeight, 1));
+  }
+
   // todo: Should the input be locked to the theme's width/height instead of
   // the window's width/height? -aj
   static int GetMouseX(T* p, lua_State* L) {
     float fX = p->GetCursorX();
     // Scale input to the theme's dimensions
     fX = SCALE(
-        fX, 0, (PREFSMAN->m_iDisplayHeight * PREFSMAN->m_fDisplayAspectRatio),
-        SCREEN_LEFT, SCREEN_RIGHT);
+        fX, 0, GetWindowSize().x, SCREEN_LEFT, SCREEN_RIGHT);
     lua_pushnumber(L, fX);
     return 1;
   }
   static int GetMouseY(T* p, lua_State* L) {
     float fY = p->GetCursorY();
     // Scale input to the theme's dimensions
-    fY = SCALE(fY, 0, PREFSMAN->m_iDisplayHeight, SCREEN_TOP, SCREEN_BOTTOM);
+    fY = SCALE(fY, 0, GetWindowSize().y, SCREEN_TOP, SCREEN_BOTTOM);
     lua_pushnumber(L, fY);
     return 1;
   }

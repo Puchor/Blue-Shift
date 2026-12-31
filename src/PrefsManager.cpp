@@ -175,6 +175,7 @@ PrefsManager::PrefsManager()
       m_bShowStats("ShowStats", TRUE_IF_DEBUG),
       m_bShowBanners("ShowBanners", true),
       m_bShowMouseCursor("ShowMouseCursor", false),
+      m_bBackgroundControllerInput("BackgroundControllerInput", false),
 
       m_bHiddenSongs("HiddenSongs", false),
       m_bVsync("Vsync", true),
@@ -303,7 +304,7 @@ PrefsManager::PrefsManager()
           "AdditionalFoldersReadOnly", "", nullptr, PreferenceType::Immutable),
       m_sAdditionalFoldersWritable(
           "AdditionalFoldersWritable", "", nullptr, PreferenceType::Immutable),
-      m_sDefaultTheme("DefaultTheme", "Simply Love"),
+      m_sDefaultTheme("DefaultTheme", "Blue Shift"),
       m_sLastSeenVideoDriver("LastSeenVideoDriver", ""),
       m_sVideoRenderers(
           "VideoRenderers", ""),  // StepMania.cpp sets these on first run:

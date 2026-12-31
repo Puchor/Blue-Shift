@@ -213,7 +213,23 @@ class InputMapper {
   bool ClearFromInputMap(const GameInput& GameI, int iSlotIndex);
 
   void AddDefaultMappingsForCurrentGameIfUnmapped();
-  void AutoMapJoysticksForCurrentGame();
+  // bKeepKnown: leave devices alone that were mapped before, so that replugging
+  // a pad doesn't undo changes that the player made to its mapping.
+  void AutoMapJoysticksForCurrentGame(bool bKeepKnown = false);
+
+  // Gamepads have a built-in layout: arrows while a song is being played, and
+  // the usual confirm/cancel buttons in menus.
+  void SetGameplayContext(bool bGameplay);
+  bool IsGameplayContext() const;
+  void PretendState(const GameInput& GameI, bool bDown);
+  void StopPretending(const GameInput& GameI);
+  void StopPretending();
+  void RefreshGamepads();
+  bool IsGamepadDevice(InputDevice id) const;
+  static bool IsGamepad(const std::string& sDescription);
+
+  // All inputs that trigger GameI, including the built-in gamepad layout.
+  const std::vector<DeviceInput>& GetDeviceInputs(const GameInput& GameI) const;
   bool CheckForChangedInputDevicesAndRemap(std::string& sMessageOut);
 
   bool IsMapped(const DeviceInput& DeviceI) const;

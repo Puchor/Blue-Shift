@@ -80,7 +80,7 @@ struct HttpRequestArgs {
   int connectTimeout = -1;
   int transferTimeout = -1;
   std::string downloadFile;
-  std::function<bool(int current, int total)> onProgress;
+  std::function<bool(int64_t current, int64_t total)> onProgress;
   std::function<void(const ix::HttpResponsePtr& response)> onResponse;
   std::function<void(const std::string& errorMessage)> onFileError;
 };
