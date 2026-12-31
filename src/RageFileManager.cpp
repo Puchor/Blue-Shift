@@ -412,6 +412,8 @@ bool RageFileManager::Unzip(
   }
 
   mz_zip_reader_end(&zip);
+  // New folders would only show up when the remembered listing expires.
+  FlushDirCache(targetPath);
   return success;
 }
 
