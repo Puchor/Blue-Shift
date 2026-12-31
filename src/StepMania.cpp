@@ -1444,7 +1444,6 @@ void HandleInputEvents(float fDeltaTime) {
       input.pn = INPUTMAPPER->ControllerToPlayerNumber(input.GameI.controller);
     }
 
-
     // When a GameButton is pressed, stop repeating other keys on the same
     // controller.
     if (input.type == IET_FIRST_PRESS && input.MenuI != GameButton_Invalid) {

@@ -56,6 +56,11 @@ jobs:
             $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
             [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $i.Save("$PWD/shots/$name.png")
+            # Small copy in the log, to see it without downloading anything.
+            $t = New-Object System.Drawing.Bitmap $i, 480, 270
+            $m = New-Object System.IO.MemoryStream
+            $t.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "SHOT $name $([Convert]::ToBase64String($m.ToArray()))"
           }
           $failed = $false
           foreach ($mode in "borderless", "windowed", "fullscreen") {
@@ -64,11 +69,18 @@ jobs:
             Set-Content test/Save/Preferences.ini "[Options]`nWindowed=$w`nFullscreenIsBorderlessWindow=$f`nVideoRenderers=opengl`nSoundDrivers=Null"
             $p = Start-Process test/Program/BlueShift.exe -PassThru
             Start-Sleep 25
+            Write-Host "$mode after 25 s: exited=$($p.HasExited) title=$($p.MainWindowTitle)"
             Shot $mode
             if ($p.HasExited) { Write-Host "::error::$mode closed by itself, code $($p.ExitCode)"; $failed = $true }
             else { $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { Write-Host "::warning::$mode did not close in time"; $p.Kill() } }
-            Copy-Item test/Logs/log.txt "shots/$mode-log.txt" -ErrorAction SilentlyContinue
-            Copy-Item test/Logs/crashinfo*.txt shots/ -ErrorAction SilentlyContinue
+            Write-Host "::group::$mode log"
+            Get-ChildItem test/Logs, test/Program/*.txt -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "--- $($_.Name)"; Get-Content $_ -Tail 120
+              Copy-Item $_ "shots/$mode-$($_.Name)"
+            }
+            Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName='Application Error','Windows Error Reporting' } -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
+            Write-Host "::endgroup::"
+            Remove-Item -Recurse -Force test/Logs -ErrorAction SilentlyContinue
             Remove-Item -Recurse -Force test/Save
           }
           if ($failed) { exit 1 }
