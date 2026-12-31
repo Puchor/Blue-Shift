@@ -40,13 +40,23 @@ NetworkManager* NETWORK =
 
 Preference<bool> NetworkManager::httpEnabled(
     "HttpEnabled", true, nullptr, PreferenceType::Immutable);
-Preference<std::string> NetworkManager::httpAllowHosts(
-    "HttpAllowHosts",
+static const char* const DEFAULT_HOSTS =
+    "*.groovestats.com,*.itgmania.com,"
+    "stepmaniaonline.net,*.stepmaniaonline.net,"
+    "zenius-i-vanisher.com,*.zenius-i-vanisher.com,duckduckgo.com,"
+    "musicbrainz.org,"
+    "api.github.com,github.com,codeload.github.com,*.githubusercontent.com";
+// What earlier versions wrote into the settings of players who never touched
+// this.
+static const char* const OLD_DEFAULT_HOSTS[] = {
+    "*.groovestats.com,*.itgmania.com",
     "*.groovestats.com,*.itgmania.com,"
     "stepmaniaonline.net,*.stepmaniaonline.net,"
     "zenius-i-vanisher.com,*.zenius-i-vanisher.com,"
     "api.github.com,github.com,codeload.github.com,*.githubusercontent.com",
-    nullptr, PreferenceType::Immutable);
+};
+Preference<std::string> NetworkManager::httpAllowHosts(
+    "HttpAllowHosts", DEFAULT_HOSTS, nullptr, PreferenceType::Immutable);
 
 static const char* HttpErrorCodeNames[] = {
     "Blocked",
@@ -88,6 +98,13 @@ LuaXType(WebSocketMessageType);
 
 NetworkManager::NetworkManager() : httpClient(true), downloadClient(true) {
   ix::initNetSystem();
+
+  for (const char* szOld : OLD_DEFAULT_HOSTS) {
+    if (httpAllowHosts.Get() == szOld) {
+      httpAllowHosts.Set(DEFAULT_HOSTS);
+      break;
+    }
+  }
 
   // Register with Lua.
   {
