@@ -94,9 +94,9 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
         run: |
           $ErrorActionPreference = "Stop"
-          Copy-Item -Recurse .github/wintest test/Themes/WinTest
+          Copy-Item .github/wintest/error.lua "test/Themes/_fallback/BGAnimations/ScreenSystemLayer error.lua"
           New-Item -ItemType Directory -Force test/Save, song | Out-Null
-          Set-Content test/Save/Preferences.ini "[Options]`nTheme=WinTest`nWindowed=0`nFullscreenIsBorderlessWindow=1`nVideoRenderers=opengl`nSoundDrivers=Null`nBackgroundControllerInput=1"
+          Set-Content test/Save/Preferences.ini "[Options]`nWindowed=0`nFullscreenIsBorderlessWindow=1`nVideoRenderers=opengl`nSoundDrivers=Null`nBackgroundControllerInput=1"
           $downloads = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
           Set-Content song/x.sm "#TITLE:Hello;" -NoNewline
           Compress-Archive -Force song "$downloads/plain.zip"
@@ -125,7 +125,7 @@ jobs:
           if (-not $p.HasExited) { $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { $p.Kill() } }
           Start-Sleep 2
           $log = Get-Content test/Logs/log.txt -Encoding utf8
-          $lines = $log | Select-String "WINTEST|focus|controller layout|Couldn't open|Not allowed|LUA|rror" | Select-Object -Last 80
+          $lines = $log | Select-String "WINTEST|focus|controller layout|Couldn't open|Not allowed|Lua error" | Select-Object -Last 80
           $lines | ForEach-Object { Write-Host $_ }
           Write-Host "Steam was asked:"; Get-Content $asked -ErrorAction SilentlyContinue
           $text = $log -join "`n"
