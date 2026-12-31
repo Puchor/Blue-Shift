@@ -1,0 +1,35 @@
+"""Only for the automatic test on Windows: a site with one pack of songs."""
+
+import http.server
+import io
+import random
+import re
+import zipfile
+
+noise = random.Random(1)
+data = io.BytesIO()
+with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as pack:
+    for name in ["First", "Second 曲", "Third"]:
+        folder = f"Pack/{name}/"
+        pack.writestr(folder + "song.sm", f"#TITLE:{name};\n#ARTIST:Nobody;\n")
+        pack.writestr(folder + "music.ogg", noise.randbytes(1_000_000))
+PACK = data.getvalue()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        wanted = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        first, last = 0, len(PACK) - 1
+        if wanted and wanted[1]:
+            first, last = int(wanted[1]), min(last, int(wanted[2] or last))
+        elif wanted:
+            first = max(0, len(PACK) - int(wanted[2]))
+        self.send_response(206 if wanted else 200)
+        if wanted:
+            self.send_header("Content-Range", f"bytes {first}-{last}/{len(PACK)}")
+        self.send_header("Content-Length", str(last - first + 1))
+        self.end_headers()
+        self.wfile.write(PACK[first : last + 1])
+
+
+http.server.ThreadingHTTPServer(("127.0.0.1", 8123), Handler).serve_forever()
