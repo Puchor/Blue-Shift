@@ -87,7 +87,7 @@ struct HttpRequestArgs {
 
 class HttpRequestFuture {
  public:
-  HttpRequestFuture(ix::HttpRequestArgsPtr& args) : args(args) {};
+  HttpRequestFuture(ix::HttpRequestArgsPtr& args) : args(args){};
 
   static int Collect(lua_State* L);
   static int Cancel(lua_State* L);
@@ -110,7 +110,7 @@ struct WebSocketArgs {
 
 class WebSocketHandle {
  public:
-  WebSocketHandle() {};
+  WebSocketHandle(){};
   ~WebSocketHandle();
 
   static int Collect(lua_State* L);
@@ -132,6 +132,11 @@ class NetworkManager {
   HttpRequestFuturePtr HttpRequest(const HttpRequestArgs& args);
   WebSocketHandlePtr WebSocket(const WebSocketArgs& args);
   void CloseAllWebSockets();
+  /** @brief For a client that belongs to someone else: certificates. */
+  void SetUpClient(ix::HttpClient& client) const {
+    client.setTLSOptions(this->tlsOptions);
+  }
+  std::string GetUserAgent();
   void Update();
   void EnqueueMainThreadTask(std::function<void()> task);
   std::string UrlEncode(const std::string& value);
@@ -146,7 +151,6 @@ class NetworkManager {
   void RunWebSocketWorker();
   void StopWorkers();
 
-  std::string GetUserAgent();
   void ClearDownloads();
 
   ix::HttpClient httpClient;

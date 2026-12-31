@@ -1,6 +1,7 @@
 #ifndef RAGE_FILE_MANAGER_H
 #define RAGE_FILE_MANAGER_H
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_set>
@@ -83,6 +84,14 @@ class RageFileManager {
   RageFileDriver* GetFileDriver(std::string sMountpoint);
   void ReleaseFileDriver(RageFileDriver* pDriver);
 
+  /** @brief Reads n bytes at an offset of an archive that can be anywhere. */
+  using ZipReadFunc =
+      size_t (*)(void* pOpaque, std::uint64_t iOffset, void* pBuf, size_t n);
+  bool UnzipFrom(
+      ZipReadFunc pRead, void* pOpaque, std::uint64_t iSize,
+      const std::string& zipPath, std::string targetPath, int strip,
+      const std::function<bool(unsigned, unsigned)>& onProgress,
+      const std::string& prefix);
   bool Unzip(
       const std::string& zipPath, std::string targetPath, int strip,
       const std::function<bool(unsigned, unsigned)>& onProgress = nullptr,

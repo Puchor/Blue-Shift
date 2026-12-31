@@ -742,44 +742,22 @@ void InputHandler_DInput::UpdateBuffered(
               // positive values: WheelUp
               // negative values: WheelDown
               INPUTFILTER->UpdateMouseWheel(l);
-              {
-                up = MOUSE_WHEELUP;
-                down = MOUSE_WHEELDOWN;
-                float fWheelDelta = l;
-                // l = SCALE( int(evtbuf[i].dwData), -WHEEL_DELTA,
-                // WHEEL_DELTA, 1.0f, -1.0f );
-                if (l > 0) {
-                  DeviceInput diUp = DeviceInput(dev, up, 1.0f, tm);
-                  DeviceInput diDown = DeviceInput(dev, down, 0.0f, tm);
-                  // This if statement used to be a while loop.  But Kevin
-                  // reported that scrolling the mouse wheel locked up input.
-                  // I assume that fWheelDelta was some absurdly large value,
-                  // causing an infinite loop.  Changing the while loop to an
-                  // if fixed the input lockup.  Anything that wants to
-                  // imitate multiple presses when the wheel is scrolled will
-                  // have to do it manually. -Kyz
-                  if (fWheelDelta >= WHEEL_DELTA) {
-                    ButtonPressed(diUp);
-                    ButtonPressed(diDown);
-                    INPUTFILTER->UpdateMouseWheel(fWheelDelta);
-                    fWheelDelta -= WHEEL_DELTA;
-                  }
-                } else if (l < 0) {
-                  DeviceInput diDown = DeviceInput(dev, down, 1.0f, tm);
-                  DeviceInput diUp = DeviceInput(dev, up, 0.0f, tm);
-                  // See comment for the l > 0 case. -Kyz
-                  if (fWheelDelta <= -WHEEL_DELTA) {
-                    ButtonPressed(diDown);
-                    ButtonPressed(diUp);
-                    INPUTFILTER->UpdateMouseWheel(fWheelDelta);
-                    fWheelDelta += WHEEL_DELTA;
-                  }
-                } else {
-                  DeviceInput diUp = DeviceInput(dev, up, 0.0f, tm);
-                  ButtonPressed(diUp);
-                  DeviceInput diDown = DeviceInput(dev, down, 0.0f, tm);
-                  ButtonPressed(diDown);
-                }
+              // Wheels with a fine resolution send many small steps. Add them
+              // up to the steps of an ordinary wheel.
+              static int iWheel = 0;
+              const int iStep = static_cast<int>(l);
+              if ((iStep > 0) != (iWheel > 0)) {
+                iWheel = 0;
+              }
+              iWheel += iStep;
+              // Some drivers have sent absurdly large numbers.
+              const int iNotches = std::clamp(iWheel / WHEEL_DELTA, -10, 10);
+              iWheel %= WHEEL_DELTA;
+              const DeviceButton wheel =
+                  iNotches > 0 ? MOUSE_WHEELUP : MOUSE_WHEELDOWN;
+              for (int n = 0; n < std::abs(iNotches); ++n) {
+                ButtonPressed(DeviceInput(dev, wheel, 1.0f, tm));
+                ButtonPressed(DeviceInput(dev, wheel, 0.0f, tm));
               }
             } else {
               LOG->MapLog(

@@ -847,6 +847,10 @@ void Player::Load() {
     if (sound.GetLoadedFilePath() != sKeysoundFilePath) {
       sound.Load(sKeysoundFilePath, true, &SoundParams);
     }
+    // These are the notes of the song, and not effects.
+    RageSoundParams params = sound.GetParams();
+    params.m_Category = RageSoundParams::C_MUSIC;
+    sound.SetParams(params);
     sound.SetProperty("Pan", fBalance);
     sound.SetStopModeFromString("stop");
   }

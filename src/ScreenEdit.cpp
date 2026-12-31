@@ -4047,6 +4047,7 @@ void ScreenEdit::TransitionEditState(EditState em) {
       LOG->Trace("Starting playback at %f", fStartSeconds);
 
       RageSoundParams p;
+      p.m_Category = RageSoundParams::C_MUSIC;
       p.m_fSpeed = GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
       p.m_StartSecond = fStartSeconds;
       p.StopMode = RageSoundParams::M_CONTINUE;

@@ -227,6 +227,9 @@ class InputMapper {
   void RefreshGamepads();
   bool IsGamepadDevice(InputDevice id) const;
   static bool IsGamepad(const std::string& sDescription);
+  /* Where a button is on a gamepad, whatever its number is: South, East, West,
+   * North, L1, R1, L2, R2, View or Menu. Null for anything else. */
+  const char* GetGamepadButtonName(const DeviceInput& di) const;
 
   // All inputs that trigger GameI, including the built-in gamepad layout.
   const std::vector<DeviceInput>& GetDeviceInputs(const GameInput& GameI) const;

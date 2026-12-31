@@ -51,6 +51,15 @@ struct RageSoundParams {
   float m_Volume;          // multiplies with SOUNDMAN->GetMixVolume()
   float m_fAttractVolume;  // multiplies with m_Volume
 
+  /** @brief Which volume setting of the player applies to this sound? */
+  enum Category_t {
+    C_EFFECT, /**< An effect: in a menu or in a song, whatever it is now. */
+    C_MENU_EFFECT,
+    C_GAMEPLAY_EFFECT,
+    C_MUSIC /**< Music and the notes of a song. Not changed here. */
+  } m_Category;
+  float m_fCategoryVolume;  // multiplies with m_Volume; set when it starts
+
   /* Number of samples input and output when changing speed.
    * Currently, this is either 1/1, 5/4 or 4/5. */
   float m_fPitch;

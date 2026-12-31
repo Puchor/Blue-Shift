@@ -316,21 +316,30 @@ bool RageFileManager::Unzip(
     const std::string& zipPath, std::string targetPath, int strip,
     const std::function<bool(unsigned, unsigned)>& onProgress,
     const std::string& prefix) {
-  if (targetPath.empty() || targetPath.back() != '/') {
-    targetPath.push_back('/');
-  }
-
   ZipSource zipFile;
   if (!zipFile.Open(zipPath)) {
     LOG->Warn("Could not open %s", zipPath.c_str());
     return false;
   }
+  return this->UnzipFrom(
+      ZipSource::Read, &zipFile, zipFile.GetSize(), zipPath, targetPath, strip,
+      onProgress, prefix);
+}
+
+bool RageFileManager::UnzipFrom(
+    ZipReadFunc pRead, void* pOpaque, std::uint64_t iSize,
+    const std::string& zipPath, std::string targetPath, int strip,
+    const std::function<bool(unsigned, unsigned)>& onProgress,
+    const std::string& prefix) {
+  if (targetPath.empty() || targetPath.back() != '/') {
+    targetPath.push_back('/');
+  }
 
   mz_zip_archive zip = {};
-  zip.m_pRead = ZipSource::Read;
-  zip.m_pIO_opaque = &zipFile;
+  zip.m_pRead = pRead;
+  zip.m_pIO_opaque = pOpaque;
 
-  if (!mz_zip_reader_init(&zip, zipFile.GetSize(), 0)) {
+  if (!mz_zip_reader_init(&zip, iSize, 0)) {
     LOG->Warn(
         "Could not unzip %s: %s", zipPath.c_str(),
         mz_zip_get_error_string(zip.m_last_error));

@@ -55,7 +55,9 @@ RageSoundParams::RageSoundParams()
       m_fSpeed(1.0f),
       m_StartTime(RageZeroTimer),
       StopMode(M_AUTO),
-      m_bIsCriticalSound(false) {}
+      m_bIsCriticalSound(false),
+      m_Category(C_EFFECT),
+      m_fCategoryVolume(1.0f) {}
 
 RageSoundLoadParams::RageSoundLoadParams()
     : m_bSupportRateChanging(false), m_bSupportPan(false) {}
@@ -347,9 +349,8 @@ void RageSound::StartPlaying() {
   ASSERT(!m_bPlaying);
 
   // Move to the start position.
-  SetPositionFrames(
-      static_cast<int>(
-          m_Param.m_StartSecond * m_pSource->GetSampleRate() + 0.5));
+  SetPositionFrames(static_cast<int>(
+      m_Param.m_StartSecond * m_pSource->GetSampleRate() + 0.5));
 
   /* If m_StartTime is in the past, then we probably set a start time but took
    * too long loading.  We don't want that; log it, since it can be unobvious.
@@ -369,6 +370,7 @@ void RageSound::StartPlaying() {
   /* Save the attract volume, so changes don't affect previously played
    * sounds. */
   m_Param.m_fAttractVolume = SOUNDMAN->GetVolumeOfNonCriticalSounds();
+  m_Param.m_fCategoryVolume = SOUNDMAN->GetCategoryVolume(m_Param.m_Category);
   ApplyParams();
 
   /* Don't lock while calling SOUNDMAN driver calls. */
@@ -559,7 +561,7 @@ void RageSound::ApplyParams() {
   m_pSource->SetProperty("FadeInSeconds", m_Param.m_fFadeInSeconds);
   m_pSource->SetProperty("FadeSeconds", m_Param.m_fFadeOutSeconds);
 
-  float fVolume = m_Param.m_Volume;
+  float fVolume = m_Param.m_Volume * m_Param.m_fCategoryVolume;
   if (!m_Param.m_bIsCriticalSound) {
     fVolume *= m_Param.m_fAttractVolume;
   }

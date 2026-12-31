@@ -80,6 +80,7 @@
 #include "RageFileManager.h"
 #include "ScreenManager.h"
 #include "SongCacheIndex.h"
+#include "SongFetch.h"
 #include "SongManager.h"
 #include "SpecialFiles.h"
 #include "StatsManager.h"
@@ -274,6 +275,7 @@ void StepMania::ResetPreferences() {
  * these may still be nullptr. */
 void ShutdownGame() {
   DesktopLink::ReleaseSteamLayout();
+  SongFetch::Shutdown();
 
   /* First, tell SOUNDMAN that we're shutting down. This signals sound drivers
    * to stop sounds, which we want to do before any threads that may have

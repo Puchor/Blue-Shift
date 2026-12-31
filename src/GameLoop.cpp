@@ -291,6 +291,7 @@ void GameLoop::UpdateAllButDraw() {
 
   // Update SOUNDMAN early (before any RageSound::GetPosition calls), to flush
   // position data.
+  SOUNDMAN->SetInGameplay(INPUTMAPPER->IsGameplayContext());
   SOUNDMAN->Update();
 
   /* Update song beat information -before- calling update on all the classes

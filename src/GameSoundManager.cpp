@@ -296,6 +296,7 @@ static void StartMusic(MusicToPlay& ToPlay) {
     //		NewMusic->m_Music->Load( ToPlay.m_sFile, false );
 
     RageSoundParams p;
+    p.m_Category = RageSoundParams::C_MUSIC;
     p.m_StartSecond = ToPlay.fStartSecond;
     p.m_LengthSeconds = ToPlay.fLengthSeconds;
     p.m_fFadeInSeconds = ToPlay.fFadeInLengthSeconds;
@@ -882,6 +883,22 @@ class LunaGameSoundManager : public Luna<GameSoundManager> {
     return 1;
   }
 
+  // Hear how loud effects are: TestEffect(path, true for those in a song)
+  static int TestEffect(T* p, lua_State* L) {
+    const std::string sPath = SArg(1);
+    if (!IsAFile(sPath)) {
+      COMMON_RETURN_SELF;
+    }
+    RageSoundParams params;
+    params.m_Category = BArg(2) ? RageSoundParams::C_GAMEPLAY_EFFECT
+                                : RageSoundParams::C_MENU_EFFECT;
+    RageSound* pSound = new RageSound;
+    pSound->Load(sPath, false);
+    pSound->Play(false, &params);
+    pSound->DeleteSelfWhenFinishedPlaying();
+    COMMON_RETURN_SELF;
+  }
+
   // Use the volume preferences right away.
   static int ApplyVolume(T* p, lua_State* L) {
     SOUNDMAN->SetMixVolume();
@@ -898,6 +915,7 @@ class LunaGameSoundManager : public Luna<GameSoundManager> {
     ADD_METHOD(StopMusic);
     ADD_METHOD(IsTimingDelayed);
     ADD_METHOD(ApplyVolume);
+    ADD_METHOD(TestEffect);
   }
 };
 

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -58,9 +57,6 @@ bool g_bGameplayContext = false;
 // are; see PadCombos.
 std::map<GameInput, bool> g_PretendState;
 
-// Which of the connected joysticks are gamepads.
-std::set<InputDevice> g_Gamepads;
-
 /* Buttons of a gamepad whose layout is known. Gamepads are usable without any
  * setup: every button that the player has not mapped by hand gets the meaning
  * it has in other PC games. */
@@ -89,6 +85,9 @@ const GamepadLayout g_GamepadLayouts[] = {
      JOY_BUTTON_8, JOY_BUTTON_9, JOY_BUTTON_10, JOY_BUTTON_11, JOY_BUTTON_12},
 #endif
 };
+
+// Which of the connected joysticks are gamepads.
+std::map<InputDevice, const GamepadLayout*> g_Gamepads;
 
 const GamepadLayout* FindGamepadLayout(const std::string& sDescription) {
   for (const GamepadLayout& layout : g_GamepadLayouts) {
@@ -1072,7 +1071,7 @@ void InputMapper::UpdateTempDItoGI() {
       continue;
     }
 
-    g_Gamepads.insert(device.id);
+    g_Gamepads[device.id] = pLayout;
 
     const GameController gc = (GameController)(iGamepad % NUM_GameController);
     iGamepad++;
@@ -1102,6 +1101,26 @@ void InputMapper::RefreshGamepads() { UpdateTempDItoGI(); }
 
 bool InputMapper::IsGamepadDevice(InputDevice id) const {
   return g_Gamepads.find(id) != g_Gamepads.end();
+}
+
+const char* InputMapper::GetGamepadButtonName(const DeviceInput& di) const {
+  const auto it = g_Gamepads.find(di.device);
+  if (it == g_Gamepads.end()) {
+    return nullptr;
+  }
+  const GamepadLayout& pad = *it->second;
+  const std::pair<DeviceButton, const char*> names[] = {
+      {pad.m_South, "South"}, {pad.m_East, "East"}, {pad.m_West, "West"},
+      {pad.m_North, "North"}, {pad.m_L1, "L1"},     {pad.m_R1, "R1"},
+      {pad.m_L2, "L2"},       {pad.m_R2, "R2"},     {pad.m_View, "View"},
+      {pad.m_Menu, "Menu"},
+  };
+  for (const auto& name : names) {
+    if (name.first == di.button) {
+      return name.second;
+    }
+  }
+  return nullptr;
 }
 
 void InputMapper::PretendState(const GameInput& GameI, bool bDown) {

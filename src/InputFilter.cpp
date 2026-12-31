@@ -245,7 +245,11 @@ void InputFilter::CheckButtonChange(
   /* Possibly apply debounce,
    * If the input was coin, possibly apply distinct coin debounce in the else
    * below. */
-  if (!INPUTMAPPER->DeviceToGame(di, gi) || gi.button != GAME_BUTTON_COIN) {
+  if (di.device == DEVICE_MOUSE &&
+      (di.button == MOUSE_WHEELUP || di.button == MOUSE_WHEELDOWN)) {
+    // A fast turn of the wheel is many quick presses, and not a bad contact.
+  } else if (
+      !INPUTMAPPER->DeviceToGame(di, gi) || gi.button != GAME_BUTTON_COIN) {
     /* If the last IET_FIRST_PRESS or IET_RELEASE event was sent too recently,
      * wait a while before sending it. */
     if (now - bs.m_LastReportTime < g_fInputDebounceTime) {

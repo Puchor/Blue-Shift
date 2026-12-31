@@ -10,6 +10,7 @@
 
 #include "RageSoundManager.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -192,6 +193,25 @@ static Preference<float> g_fSoundVolume("SoundVolume", 1.0f);
 
 void RageSoundManager::SetMixVolume() {
   RageSoundReader_PostBuffering::SetMasterVolume(g_fSoundVolume.Get());
+}
+
+static Preference<float> g_fMenuSoundVolume("MenuSoundVolume", 1.0f);
+static Preference<float> g_fGameplaySoundVolume("GameplaySoundVolume", 1.0f);
+
+float RageSoundManager::GetCategoryVolume(
+    RageSoundParams::Category_t category) const {
+  if (category == RageSoundParams::C_EFFECT) {
+    category = m_bInGameplay ? RageSoundParams::C_GAMEPLAY_EFFECT
+                             : RageSoundParams::C_MENU_EFFECT;
+  }
+  switch (category) {
+    case RageSoundParams::C_MENU_EFFECT:
+      return std::clamp(g_fMenuSoundVolume.Get(), 0.0f, 1.0f);
+    case RageSoundParams::C_GAMEPLAY_EFFECT:
+      return std::clamp(g_fGameplaySoundVolume.Get(), 0.0f, 1.0f);
+    default:
+      return 1.0f;
+  }
 }
 
 void RageSoundManager::SetVolumeOfNonCriticalSounds(

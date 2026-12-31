@@ -4,9 +4,12 @@
 #ifndef RAGE_SOUND_MANAGER_H
 #define RAGE_SOUND_MANAGER_H
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <string>
+
+#include "RageSound.h"
 
 class RageSound;
 class RageSoundBase;
@@ -35,6 +38,11 @@ class RageSoundManager {
   }
   void SetVolumeOfNonCriticalSounds(float fVolumeOfNonCriticalSounds);
 
+  /** @brief The volume that the player chose for this kind of sound. */
+  float GetCategoryVolume(RageSoundParams::Category_t category) const;
+  /** @brief Is a song being danced to? Then new effects belong to it. */
+  void SetInGameplay(bool bInGameplay) { m_bInGameplay = bInGameplay; }
+
   void Update();
   void StartMixing(RageSoundBase* snd);        /* used by RageSound */
   void StopMixing(RageSoundBase* snd);         /* used by RageSound */
@@ -57,6 +65,7 @@ class RageSoundManager {
 
   /* Prefs: */
   float m_fVolumeOfNonCriticalSounds;
+  std::atomic<bool> m_bInGameplay{false};
   // Swallow up warnings. If they must be used, define them.
   RageSoundManager& operator=(const RageSoundManager& rhs);
   RageSoundManager(const RageSoundManager& rhs);
