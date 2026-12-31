@@ -824,6 +824,13 @@ void ChildProcess() {
 
   DoSave(sCrashReport);
 
+  // Steam may still hold on to the controller layout of the game.
+  if (getenv("SteamGameId") != nullptr) {
+    ShellExecute(
+        nullptr, "open", "steam://forceinputappid/0", nullptr, nullptr,
+        SW_SHOWNORMAL);
+  }
+
   // Tell the crashing process that it can exit. Be sure to write crashinfo.txt
   // first.
   fclose(stdout);

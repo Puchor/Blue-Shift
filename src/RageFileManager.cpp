@@ -240,8 +240,46 @@ bool RageFileManager::ListZip(
   return true;
 }
 
+bool RageFileManager::ReadFromZip(
+    const std::string& zipPath, const std::string& name, size_t iMaxSize,
+    std::string& sOut) {
+  ZipSource zipFile;
+  if (!zipFile.Open(zipPath)) {
+    return false;
+  }
+  mz_zip_archive zip = {};
+  zip.m_pRead = ZipSource::Read;
+  zip.m_pIO_opaque = &zipFile;
+  if (!mz_zip_reader_init(&zip, zipFile.GetSize(), 0)) {
+    mz_zip_reader_end(&zip);
+    return false;
+  }
+  bool bSuccess = false;
+  const mz_uint iCount = mz_zip_reader_get_num_files(&zip);
+  for (mz_uint i = 0; i < iCount; ++i) {
+    mz_zip_archive_file_stat info;
+    if (!mz_zip_reader_file_stat(&zip, i, &info) || info.m_is_directory) {
+      continue;
+    }
+    std::string sName(info.m_filename);
+    std::replace(sName.begin(), sName.end(), '\\', '/');
+    if (sName != name) {
+      continue;
+    }
+    if (info.m_uncomp_size <= iMaxSize) {
+      sOut.resize(static_cast<size_t>(info.m_uncomp_size));
+      bSuccess =
+          mz_zip_reader_extract_to_mem(&zip, i, sOut.data(), sOut.size(), 0);
+    }
+    break;
+  }
+  mz_zip_reader_end(&zip);
+  return bSuccess;
+}
+
 bool RageFileManager::StartUnzip(
-    const std::string& zipPath, const std::string& targetPath, int strip) {
+    const std::string& zipPath, const std::string& targetPath, int strip,
+    const std::string& prefix) {
   if (g_UnzipJob.running) {
     return false;
   }
@@ -253,13 +291,15 @@ bool RageFileManager::StartUnzip(
   g_UnzipJob.success = false;
   g_UnzipJob.cancel = false;
   g_UnzipJob.running = true;
-  g_UnzipJob.thread = std::thread([this, zipPath, targetPath, strip]() {
+  g_UnzipJob.thread = std::thread([this, zipPath, targetPath, strip, prefix]() {
     g_UnzipJob.success = this->Unzip(
-        zipPath, targetPath, strip, [](unsigned done, unsigned total) {
+        zipPath, targetPath, strip,
+        [](unsigned done, unsigned total) {
           g_UnzipJob.done = done;
           g_UnzipJob.total = total;
           return !g_UnzipJob.cancel;
-        });
+        },
+        prefix);
     g_UnzipJob.running = false;
   });
   return true;
@@ -274,7 +314,8 @@ void RageFileManager::CancelUnzip() {
 
 bool RageFileManager::Unzip(
     const std::string& zipPath, std::string targetPath, int strip,
-    const std::function<bool(unsigned, unsigned)>& onProgress) {
+    const std::function<bool(unsigned, unsigned)>& onProgress,
+    const std::string& prefix) {
   if (targetPath.empty() || targetPath.back() != '/') {
     targetPath.push_back('/');
   }
@@ -321,6 +362,9 @@ bool RageFileManager::Unzip(
     if (!IsSafeArchivePath(filename)) {
       LOG->Warn(
           "Skipping unsafe path in %s: %s", zipPath.c_str(), filename.c_str());
+      continue;
+    }
+    if (filename.compare(0, prefix.size(), prefix) != 0) {
       continue;
     }
     if (filename.back() == '/') {
@@ -1499,10 +1543,23 @@ class LunaRageFileManager : public Luna<RageFileManager> {
     LuaHelpers::CreateTableFromArray(vsFiles, L);
     return 1;
   }
-  // StartUnzip(zip, target, strip) -> false if another one is still running
+  // ReadFromZip("/Downloads/x.zip", "Song/x.sm") -> text, or nil
+  static int ReadFromZip(T* p, lua_State* L) {
+    std::string sText;
+    if (!p->ReadFromZip(SArg(1), SArg(2), 16 * 1024 * 1024, sText)) {
+      lua_pushnil(L);
+    } else {
+      lua_pushlstring(L, sText.data(), sText.size());
+    }
+    return 1;
+  }
+  // StartUnzip(zip, target, strip, prefix) -> false if another one is still
+  // running
   static int StartUnzip(T* p, lua_State* L) {
     const int iStrip = lua_gettop(L) >= 3 ? IArg(3) : 0;
-    lua_pushboolean(L, p->StartUnzip(SArg(1), SArg(2), iStrip));
+    const std::string sPrefix =
+        lua_gettop(L) >= 4 && !lua_isnil(L, 4) ? SArg(4) : "";
+    lua_pushboolean(L, p->StartUnzip(SArg(1), SArg(2), iStrip, sPrefix));
     return 1;
   }
   // GetUnzipStatus() -> running, files done, files total, success
@@ -1533,6 +1590,7 @@ class LunaRageFileManager : public Luna<RageFileManager> {
     ADD_METHOD(RemoveDownload);
     ADD_METHOD(ListZip);
     ADD_METHOD(StartUnzip);
+    ADD_METHOD(ReadFromZip);
     ADD_METHOD(GetUnzipStatus);
   }
 };

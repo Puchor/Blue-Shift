@@ -3,6 +3,7 @@
 #include <cmath>
 #include <string>
 
+#include "DesktopLink.h"
 #include "GameSoundManager.h"
 #include "GameState.h"
 #include "InputFilter.h"
@@ -327,6 +328,7 @@ void GameLoop::RunGameLoop() {
     }
 
     CheckFocus();
+    DesktopLink::UpdateSteamLayout();
 
     if (!g_ThemeTrialTimer.IsZero() && g_ThemeTrialTimer.Ago() > 10.0f) {
       GameLoop::EndThemeTrial();

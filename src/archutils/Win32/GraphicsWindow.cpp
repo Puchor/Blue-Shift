@@ -9,6 +9,7 @@
 #include "CommandLineActions.h"
 #include "DirectXHelpers.h"
 #include "DisplaySpec.h"
+#include "InputFilter.h"
 #include "PrefsManager.h"
 #include "ProductInfo.h"
 #include "RageDisplay.h"
@@ -39,6 +40,8 @@ static DEVMODE g_FullScreenDevMode;
 static bool g_bRecreatingVideoMode = false;
 
 static UINT g_iQueryCancelAutoPlayMessage = 0;
+// The window that will tell when the mouse leaves it.
+static HWND g_hMouseTracked = nullptr;
 
 static std::string GetNewWindow() {
   HWND h = GetForegroundWindow();
@@ -127,6 +130,33 @@ GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
           SetCursor(nullptr);
         }
         return 1;
+      }
+      break;
+
+    case WM_MOUSEMOVE: {
+      /* Raw mouse movement is only read while the game has focus. This also
+       * arrives while the mouse is over the window of a game in the
+       * background, so the cursor is there right away. */
+      if (INPUTFILTER != nullptr) {
+        INPUTFILTER->UpdateCursorLocation(
+            static_cast<short>(LOWORD(lParam)),
+            static_cast<short>(HIWORD(lParam)));
+      }
+      if (g_hMouseTracked != hWnd) {
+        TRACKMOUSEEVENT track = {
+            sizeof(TRACKMOUSEEVENT), TME_LEAVE, hWnd, HOVER_DEFAULT};
+        if (TrackMouseEvent(&track)) {
+          g_hMouseTracked = hWnd;
+        }
+      }
+      break;
+    }
+
+    case WM_MOUSELEAVE:
+      g_hMouseTracked = nullptr;
+      // Take the cursor away with it.
+      if (INPUTFILTER != nullptr) {
+        INPUTFILTER->UpdateCursorLocation(-10000.0f, -10000.0f);
       }
       break;
 

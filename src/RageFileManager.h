@@ -85,11 +85,18 @@ class RageFileManager {
 
   bool Unzip(
       const std::string& zipPath, std::string targetPath, int strip,
-      const std::function<bool(unsigned, unsigned)>& onProgress = nullptr);
+      const std::function<bool(unsigned, unsigned)>& onProgress = nullptr,
+      const std::string& prefix = std::string());
   bool ListZip(const std::string& zipPath, std::vector<std::string>& vsOut);
-  // Unpack on another thread. Only one archive at a time.
+  // Read one file from an archive.
+  bool ReadFromZip(
+      const std::string& zipPath, const std::string& name, size_t iMaxSize,
+      std::string& sOut);
+  // Unpack on another thread. Only one archive at a time. With a prefix, only
+  // files whose names start with it are unpacked.
   bool StartUnzip(
-      const std::string& zipPath, const std::string& targetPath, int strip);
+      const std::string& zipPath, const std::string& targetPath, int strip,
+      const std::string& prefix);
   void CancelUnzip();
 
   // path protection
