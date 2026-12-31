@@ -608,6 +608,9 @@ std::string LowLevelWindow_X11::TryVideoMode(
 
         XSetWMNormalHints(Dpy, Win, &hints);
       }
+      XResizeWindow(
+          Dpy, Win, static_cast<unsigned int>(windowWidth),
+          static_cast<unsigned int>(windowHeight));
       /* Workaround for metacity and compiz: if the window have the same
        * resolution or higher than the screen, it gets automaximized even
        * when the window is set to not let it happen. This happens when
@@ -716,7 +719,7 @@ void LowLevelWindow_X11::GetDisplaySpecs(DisplaySpecs& out) const {
   Screen* screen = ScreenOfDisplay(Dpy, screenNum);
 
   XWindowAttributes winAttr = XWindowAttributes();
-  if (XGetWindowAttributes(Dpy, Win, &winAttr)) {
+  if (XGetWindowAttributes(Dpy, DefaultRootWindow(Dpy), &winAttr)) {
     screen = winAttr.screen;
     screenNum = XScreenNumberOfScreen(screen);
   }
@@ -724,7 +727,7 @@ void LowLevelWindow_X11::GetDisplaySpecs(DisplaySpecs& out) const {
   // Create a display spec for the entire X screen itself
   // First get current config
   Rotation curRotation;
-  XRRScreenConfiguration* screenConf = XRRGetScreenInfo(Dpy, Win);
+  XRRScreenConfiguration* screenConf = XRRGetScreenInfo(Dpy, DefaultRootWindow(Dpy));
   const short curRate = XRRConfigCurrentRate(screenConf);
   SizeID curSizeId = XRRConfigCurrentConfiguration(screenConf, &curRotation);
   // curRotation does not factor into how we report supported XScreen sizes:
@@ -769,7 +772,7 @@ void LowLevelWindow_X11::GetDisplaySpecs(DisplaySpecs& out) const {
 
     // First, get the list of resolutions that'll be referenced (by RRMode) in
     // each OutputInfo
-    XRRScreenResources* scrRes = XRRGetScreenResources(Dpy, Win);
+    XRRScreenResources* scrRes = XRRGetScreenResources(Dpy, DefaultRootWindow(Dpy));
     std::map<RRMode, DisplayMode> outputModes;
     for (int i = 0; i < scrRes->nmode; ++i) {
       const XRRModeInfo& mode = scrRes->modes[i];

@@ -162,6 +162,9 @@ class NetworkManager {
   std::mutex httpWorkerMutex;
   std::condition_variable httpWorkerCv;
   std::queue<std::function<void()>> httpWorkerQueue;
+  // So that quitting doesn't wait for a large download. Guarded by
+  // httpWorkerMutex.
+  std::vector<std::weak_ptr<ix::HttpRequestArgs>> activeRequests;
 
   std::thread webSocketWorker;
   std::mutex webSocketWorkerMutex;

@@ -9,6 +9,13 @@ void UpdateAllButDraw();
 void SetUpdateRate(float fUpdateRate);
 float GetUpdateRate();
 void ChangeTheme(const std::string& sNewTheme);
+
+// While a theme other than the default one starts, its name is kept in the
+// preferences. If the game never got past that, the theme is to blame.
+bool DidThemeCrash(const std::string& sTheme);
+void StartThemeTrial(const std::string& sTheme);
+void EndThemeTrial();
+
 void ChangeGame(const std::string& new_game, const std::string& new_theme = "");
 void StartConcurrentRendering();
 void FinishConcurrentRendering();

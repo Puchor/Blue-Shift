@@ -155,7 +155,7 @@ PrefsManager::PrefsManager()
       m_sTheme("Theme", SpecialFiles::BASE_THEME_NAME),
       m_sDefaultModifiers("DefaultModifiers", ""),
 
-      m_bWindowed("Windowed", true),
+      m_bWindowed("Windowed", false),
       m_sDisplayId("DisplayId", ""),
       m_iDisplayWidth("DisplayWidth", 854),
       m_iDisplayHeight("DisplayHeight", 480),

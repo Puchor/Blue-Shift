@@ -1039,9 +1039,13 @@ void LuaHelpers::PushValueFunc(lua_State* L, int iArgs) {
 }
 
 #include "ProductInfo.h"
-LuaFunction(ProductFamily, (std::string)PRODUCT_FAMILY);
+// Themes check these to see which engine they run on, and what counts for them
+// is that it is ITGmania. The name that players see is ProductName.
+LuaFunction(ProductFamily, (std::string) "ITGmania");
 LuaFunction(ProductVersion, (std::string)product_version);
-LuaFunction(ProductID, (std::string)PRODUCT_ID);
+LuaFunction(ProductID, (std::string) "ITGmania");
+LuaFunction(ProductName, (std::string)PRODUCT_FAMILY);
+LuaFunction(ProductRelease, (std::string)PRODUCT_RELEASE);
 
 extern const char* const version_date;
 extern const char* const version_time;

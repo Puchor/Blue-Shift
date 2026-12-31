@@ -144,6 +144,7 @@ void GetGamepadButtons(
                   {pad.m_South, GAME_BUTTON_START},
                   {pad.m_East, GAME_BUTTON_BACK},
                   {pad.m_North, GAME_BUTTON_SELECT},
+                  {pad.m_West, GAME_BUTTON_RESTART},
                   {pad.m_L1, GAME_BUTTON_EFFECT_DOWN},
                   {pad.m_R1, GAME_BUTTON_EFFECT_UP}});
 }

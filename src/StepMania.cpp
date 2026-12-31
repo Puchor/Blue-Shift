@@ -690,6 +690,16 @@ void StepMania::InitializeCurrentGame(const Game* g) {
     PREFSMAN->m_sLanguage.Set(sLanguage);
   }
 
+  // A theme that took the whole game down last time doesn't get to do it again.
+  if (GameLoop::DidThemeCrash(sTheme)) {
+    LOG->Warn(
+        "The theme \"%s\" crashed last time. Going back to \"%s\".",
+        sTheme.c_str(), PREFSMAN->m_sDefaultTheme.Get().c_str());
+    sTheme = PREFSMAN->m_sDefaultTheme.Get();
+    PREFSMAN->m_sTheme.Set(sTheme);
+  }
+  GameLoop::StartThemeTrial(sTheme);
+
   // it's OK to call these functions with names that don't exist.
   ANNOUNCER->SwitchAnnouncer(sAnnouncer);
   THEME->SwitchThemeAndLanguage(sTheme, sLanguage, PREFSMAN->m_bPseudoLocalize);

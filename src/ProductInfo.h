@@ -16,6 +16,9 @@
 #define PRODUCT_ID_BARE Blue Shift
 
 // These cannot be #undef'd so make them unlikely to conflict with anything
+// The version of Blue Shift itself. product_version is that of ITGmania.
+#define PRODUCT_RELEASE "0.1.0"
+
 #define PRODUCT_STRINGIFY(x) #x
 #define PRODUCT_XSTRINGIFY(x) PRODUCT_STRINGIFY(x)
 

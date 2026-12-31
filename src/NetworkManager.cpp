@@ -201,6 +201,15 @@ void NetworkManager::RunWebSocketWorker() {
 void NetworkManager::StopWorkers() {
   this->shutdownWorkers = true;
 
+  {
+    std::lock_guard<std::mutex> lock(this->httpWorkerMutex);
+    for (const auto& weak : this->activeRequests) {
+      if (auto request = weak.lock()) {
+        request->cancel = true;
+      }
+    }
+  }
+
   this->httpWorkerCv.notify_one();
   this->webSocketWorkerCv.notify_one();
 
@@ -319,9 +328,12 @@ HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
       req->cancel = true;
     }
 
-    req->onChunkCallback = [args, downloadFile, req](const std::string& data) {
+    std::weak_ptr<ix::HttpRequestArgs> weakReq = req;
+    req->onChunkCallback = [downloadFile, weakReq](const std::string& data) {
       if (downloadFile->Write(data.c_str(), data.size()) < 0) {
-        req->cancel = true;
+        if (auto r = weakReq.lock()) {
+          r->cancel = true;
+        }
       }
     };
 
@@ -382,6 +394,14 @@ HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
 
   {
     std::lock_guard<std::mutex> lock(this->httpWorkerMutex);
+    this->activeRequests.erase(
+        std::remove_if(
+            this->activeRequests.begin(), this->activeRequests.end(),
+            [](const std::weak_ptr<ix::HttpRequestArgs>& r) {
+              return r.expired();
+            }),
+        this->activeRequests.end());
+    this->activeRequests.push_back(req);
     this->httpWorkerQueue.push(
         [this, useDownloadClient, req, args, downloadFile, downloadFilename]() {
           if (this->shutdownWorkers.load()) {

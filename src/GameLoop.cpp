@@ -22,6 +22,7 @@
 #include "RageThreads.h"
 #include "RageTimer.h"
 #include "RageUtil.h"
+#include "Screen.h"
 #include "ScreenManager.h"
 #include "ThemeManager.h"
 #include "arch/ArchHooks/ArchHooks.h"
@@ -112,6 +113,38 @@ void GameLoop::ChangeTheme(const std::string& sNewTheme) {
   g_NewTheme = sNewTheme;
 }
 
+static Preference<std::string> g_sThemeOnTrial("ThemeOnTrial", "");
+static RageTimer g_ThemeTrialTimer(RageZeroTimer);
+static std::string g_sCrashedTheme;
+
+bool GameLoop::DidThemeCrash(const std::string& sTheme) {
+  if (sTheme.empty() || g_sThemeOnTrial.Get() != sTheme ||
+      sTheme == PREFSMAN->m_sDefaultTheme.Get() ||
+      !THEME->DoesThemeExist(PREFSMAN->m_sDefaultTheme.Get())) {
+    return false;
+  }
+  g_sCrashedTheme = sTheme;
+  return true;
+}
+
+void GameLoop::StartThemeTrial(const std::string& sTheme) {
+  if (sTheme.empty() || sTheme == PREFSMAN->m_sDefaultTheme.Get()) {
+    EndThemeTrial();
+    return;
+  }
+  g_sThemeOnTrial.Set(sTheme);
+  g_ThemeTrialTimer.Touch();
+  PREFSMAN->SavePrefsToDisk();
+}
+
+void GameLoop::EndThemeTrial() {
+  g_ThemeTrialTimer.SetZero();
+  if (!g_sThemeOnTrial.Get().empty()) {
+    g_sThemeOnTrial.Set("");
+    PREFSMAN->SavePrefsToDisk();
+  }
+}
+
 void GameLoop::ChangeGame(
     const std::string& new_game, const std::string& new_theme) {
   g_NewGame = new_game;
@@ -147,6 +180,9 @@ void DoChangeTheme() {
 
   // We always need to force the theme to reload because we cleared the lua
   // state by calling RegisterTypes so the scripts in Scripts/ need to run.
+  PREFSMAN->m_sTheme.Set(g_NewTheme);
+  GameLoop::StartThemeTrial(g_NewTheme);
+
   THEME->SwitchThemeAndLanguage(
       g_NewTheme, THEME->GetCurLanguage(), PREFSMAN->m_bPseudoLocalize, true);
   PREFSMAN->m_sTheme.Set(g_NewTheme);
@@ -292,6 +328,17 @@ void GameLoop::RunGameLoop() {
 
     CheckFocus();
 
+    if (!g_ThemeTrialTimer.IsZero() && g_ThemeTrialTimer.Ago() > 10.0f) {
+      GameLoop::EndThemeTrial();
+    }
+    if (!g_sCrashedTheme.empty() && SCREENMAN->GetTopScreen() != nullptr &&
+        !SCREENMAN->GetTopScreen()->IsFirstUpdate()) {
+      SCREENMAN->SystemMessage(
+          "The theme " + g_sCrashedTheme +
+          " crashed, so you are back in the normal one.");
+      g_sCrashedTheme.clear();
+    }
+
     float quit_idle_seconds = g_iQuitAfterIdleSeconds.Get();
     if (quit_idle_seconds > 0 && g_LastInputTimer.Ago() > quit_idle_seconds) {
       ArchHooks::SetUserQuit();
@@ -303,6 +350,8 @@ void GameLoop::RunGameLoop() {
 
     SCREENMAN->Draw();
   }
+
+  GameLoop::EndThemeTrial();
 
   // If we ended mid-game, finish up.
   GAMESTATE->SaveLocalData();
