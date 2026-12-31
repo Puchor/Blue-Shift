@@ -28,6 +28,7 @@ class GameSoundManager {
       fFadeOutLengthSeconds = 0;
       bAlignBeat = true;
       bApplyMusicRate = false;
+      bSongPreview = false;
     }
 
     std::string sFile;
@@ -39,6 +40,8 @@ class GameSoundManager {
     float fFadeOutLengthSeconds;
     bool bAlignBeat;
     bool bApplyMusicRate;
+    /** @brief Part of a song in the song list, instead of menu music. */
+    bool bSongPreview;
   };
   void PlayMusic(
       PlayMusicParams params,
@@ -50,6 +53,8 @@ class GameSoundManager {
       bool align_beat = true, bool bApplyMusicRate = false);
   void StopMusic() { PlayMusic(""); }
   void DimMusic(float fVolume, float fDurationSeconds);
+  /** @brief Use the volume preferences for the music that's playing. */
+  void ApplyMusicVolume();
   std::string GetMusicPath() const;
   void Flush();
 

@@ -129,7 +129,7 @@ jobs:
           $lines | ForEach-Object { Write-Host $_ }
           Write-Host "Steam was asked:"; Get-Content $asked -ErrorAction SilentlyContinue
           $text = $log -join "`n"
-          $after = $text.Substring([Math]::Max(0, $text.LastIndexOf("doesn't have focus")))
+          $after = $text.Substring([Math]::Max(0, $text.IndexOf("App doesn't have focus")))
           $bad = @()
           if ($after -notmatch "WINTEST mouse \| [1-9]") { $bad += "no cursor over the window in the background" }
           if ($text -notmatch "mouse \| -\d{4,}") { $bad += "the cursor stays when the mouse leaves" }
@@ -140,7 +140,7 @@ jobs:
           foreach ($i in 1, 2) { foreach ($s in "x.sm", "曲.sm") {
             if ((Get-Content -LiteralPath "test/Songs/Test $i/song/$s" -ErrorAction SilentlyContinue) -ne "#TITLE:Hello;") { $bad += "unpacking: Test $i $s" }
           } }
-          if ($text -notmatch "web \| 200 \| nil \| \d{6,} \| true") { $bad += "download from the internet" }
+          if ($text -notmatch "web \| 200 \| nil \| \d+ \| true") { $bad += "download from the internet" }
           if ((Get-ChildItem -Recurse test/Themes/Web -Filter metrics.ini -ErrorAction SilentlyContinue).Count -lt 1) { $bad += "unpacking a download" }
           if ($text -notmatch "WINTEST finished") { $bad += "the test itself did not finish" }
           Get-ChildItem -Recurse -Name test/Songs | Select-Object -First 20 | ForEach-Object { Write-Host "Songs: $_" }

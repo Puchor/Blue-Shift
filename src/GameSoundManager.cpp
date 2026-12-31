@@ -63,10 +63,21 @@ static float g_fOriginalVolume = 1.0f;
 static float g_fDimDurationRemaining = 0.0f;
 static bool g_bWasPlayingOnLastUpdate = false;
 
+/* The volume of music in the menus. Songs that are being danced to are played
+ * elsewhere and always have the full volume. */
+static Preference<float> g_fMenuMusicVolume("MenuMusicVolume", 1.0f);
+static Preference<float> g_fSongPreviewVolume("SongPreviewVolume", 1.0f);
+static float GetMusicVolume(bool bSongPreview) {
+  const float fVolume =
+      bSongPreview ? g_fSongPreviewVolume.Get() : g_fMenuMusicVolume.Get();
+  return std::clamp(fVolume, 0.0f, 1.0f);
+}
+
 struct MusicPlaying {
   bool m_bTimingDelayed;
   bool m_bHasTiming;
   bool m_bApplyMusicRate;
+  bool m_bSongPreview;
   // The timing data that we're currently using.
   TimingData m_Timing;
   NoteData m_Lights;
@@ -81,6 +92,7 @@ struct MusicPlaying {
     m_bHasTiming = false;
     m_bTimingDelayed = false;
     m_bApplyMusicRate = false;
+    m_bSongPreview = false;
     m_Music = Music;
   }
 
@@ -106,6 +118,7 @@ struct MusicToPlay {
   float fStartSecond, fLengthSeconds, fFadeInLengthSeconds,
       fFadeOutLengthSeconds;
   bool bAlignBeat, bApplyMusicRate;
+  bool bSongPreview = false;
   MusicToPlay() { HasTiming = false; }
 };
 std::vector<MusicToPlay> g_MusicsToPlay;
@@ -288,6 +301,8 @@ static void StartMusic(MusicToPlay& ToPlay) {
     p.m_fFadeInSeconds = ToPlay.fFadeInLengthSeconds;
     p.m_fFadeOutSeconds = ToPlay.fFadeOutLengthSeconds;
     p.m_StartTime = when;
+    NewMusic->m_bSongPreview = ToPlay.bSongPreview;
+    p.m_Volume = GetMusicVolume(ToPlay.bSongPreview);
     if (ToPlay.bForceLoop) {
       p.StopMode = RageSoundParams::M_LOOP;
     }
@@ -724,6 +739,7 @@ void GameSoundManager::PlayMusic(
   ToPlay.fFadeOutLengthSeconds = params.fFadeOutLengthSeconds;
   ToPlay.bAlignBeat = params.bAlignBeat;
   ToPlay.bApplyMusicRate = params.bApplyMusicRate;
+  ToPlay.bSongPreview = params.bSongPreview;
 
   /* Add the MusicToPlay to the g_MusicsToPlay queue. */
   g_Mutex->Lock();
@@ -742,8 +758,22 @@ void GameSoundManager::DimMusic(float fVolume, float fDurationSeconds) {
   // current state, not the original state
 
   g_fDimDurationRemaining = fDurationSeconds;
-  g_fDimVolume = fVolume;
+  g_fDimVolume = fVolume * GetMusicVolume(g_Playing->m_bSongPreview);
   g_FadeState = FADE_OUT;
+}
+
+void GameSoundManager::ApplyMusicVolume() {
+  LockMut(*g_Mutex);
+
+  const float fVolume = GetMusicVolume(g_Playing->m_bSongPreview);
+  if (g_FadeState != FADE_NONE) {
+    // It fades back to this.
+    g_fOriginalVolume = fVolume;
+    return;
+  }
+  RageSoundParams p = g_Playing->m_Music->GetParams();
+  p.m_Volume = fVolume;
+  g_Playing->m_Music->SetParams(p);
 }
 
 void GameSoundManager::HandleSongTimer(bool on) {
@@ -852,9 +882,10 @@ class LunaGameSoundManager : public Luna<GameSoundManager> {
     return 1;
   }
 
-  // Use the SoundVolume preference right away.
+  // Use the volume preferences right away.
   static int ApplyVolume(T* p, lua_State* L) {
     SOUNDMAN->SetMixVolume();
+    p->ApplyMusicVolume();
     COMMON_RETURN_SELF;
   }
 

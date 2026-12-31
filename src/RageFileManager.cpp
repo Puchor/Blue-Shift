@@ -1165,7 +1165,8 @@ std::string RageFileManager::ResolvePath(const std::string& path) {
   UnreferenceAllDrivers(apDriverList);
 
 #if defined(_WIN32)
-  // NormalizePath is for our own paths. It would make "/C:/Games" of a real one.
+  // NormalizePath is for our own paths. It would make "/C:/Games" of a real
+  // one.
   FixSlashesInPlace(resolvedPath);
 #else
   NormalizePath(resolvedPath);

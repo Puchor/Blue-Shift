@@ -53,6 +53,8 @@ class MusicWheel : public WheelBase {
   bool SelectSong(const Song* p);
   bool SelectCourse(const Course* p);
   bool SelectSection(const std::string& SectionName);
+  std::string GetOpenSection() const;
+  bool CloseSection();
   bool CloseOpenSectionOneLevel();
   void SetOpenSection(std::string group);
   SortOrder GetSortOrder() const { return m_SortOrder; }

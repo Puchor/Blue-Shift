@@ -334,6 +334,32 @@ bool MusicWheel::SelectSongOrCourse() {
   return false;
 }
 
+std::string MusicWheel::GetOpenSection() const {
+  return m_sExpandedSectionName.empty() ? m_sExpandedParentSectionName
+                                        : m_sExpandedSectionName;
+}
+
+bool MusicWheel::CloseSection() {
+  if (m_WheelState != STATE_SELECTING) {
+    return false;
+  }
+  const std::string sSection = GetOpenSection();
+  if (sSection.empty()) {
+    return false;
+  }
+  if (m_sExpandedSectionName.empty()) {
+    SetOpenSections("", "");
+  } else {
+    SetOpenSections(m_sExpandedParentSectionName, "");
+  }
+  SelectSection(sSection);
+  m_fPositionOffsetFromSelection = 0;
+  RebuildWheelItems();
+  m_soundCollapse.Play(true);
+  SCREENMAN->PostMessageToTopScreen(SM_SongChanged, 0);
+  return true;
+}
+
 bool MusicWheel::SelectSection(const std::string& SectionName) {
   for (unsigned int i = 0; i < m_CurWheelItemData.size(); ++i) {
     if (m_CurWheelItemData[i]->m_sText == SectionName) {
@@ -1470,9 +1496,8 @@ void MusicWheel::UpdateSwitch() {
 
       SCREENMAN->PostMessageToTopScreen(SM_SortOrderChanged, 0);
 
-      SetOpenSection(
-          SongUtil::GetSectionNameFromSongAndSort(
-              pPrevSelectedSong, GAMESTATE->m_SortOrder));
+      SetOpenSection(SongUtil::GetSectionNameFromSongAndSort(
+          pPrevSelectedSong, GAMESTATE->m_SortOrder));
 
       m_iSelection = 0;
 
@@ -2237,6 +2262,16 @@ class LunaMusicWheel : public Luna<MusicWheel> {
     LuaHelpers::CreateTableFromArray<std::string>(v, L);
     return 1;
   }
+  // The pack that is open, or "" if none is
+  static int GetOpenSection(T* p, lua_State* L) {
+    lua_pushstring(L, p->GetOpenSection().c_str());
+    return 1;
+  }
+  // Close the open pack and select its title. False if none was open.
+  static int CloseSection(T* p, lua_State* L) {
+    lua_pushboolean(L, p->CloseSection());
+    return 1;
+  }
   static int IsRouletting(T* p, lua_State* L) {
     lua_pushboolean(L, p->IsRouletting());
     return 1;
@@ -2277,6 +2312,8 @@ class LunaMusicWheel : public Luna<MusicWheel> {
     ADD_METHOD(ChangeSort);
     ADD_METHOD(GetSelectedSection);
     ADD_METHOD(IsRouletting);
+    ADD_METHOD(GetOpenSection);
+    ADD_METHOD(CloseSection);
     ADD_METHOD(IsLocked);
     ADD_METHOD(SelectSong);
     ADD_METHOD(SelectCourse);

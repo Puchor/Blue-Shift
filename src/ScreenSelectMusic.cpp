@@ -201,9 +201,8 @@ void ScreenSelectMusic::Init() {
   if (PREFSMAN->m_ImageCache != IMGCACHE_OFF) {
     m_TexturePreload.Load(
         Banner::SongBannerTexture(THEME->GetPathG("Banner", "all music")));
-    m_TexturePreload.Load(
-        Banner::SongBannerTexture(
-            THEME->GetPathG("Common", "fallback banner")));
+    m_TexturePreload.Load(Banner::SongBannerTexture(
+        THEME->GetPathG("Common", "fallback banner")));
     m_TexturePreload.Load(
         Banner::SongBannerTexture(THEME->GetPathG("Banner", "roulette")));
     m_TexturePreload.Load(
@@ -436,6 +435,7 @@ void ScreenSelectMusic::CheckBackgroundRequests(bool bForce) {
     PlayParams.fFadeOutLengthSeconds = SAMPLE_MUSIC_FADE_OUT_SECONDS;
     PlayParams.bAlignBeat = ALIGN_MUSIC_BEATS;
     PlayParams.bApplyMusicRate = true;
+    PlayParams.bSongPreview = GAMESTATE->m_pCurSong != nullptr;
 
     GameSoundManager::PlayMusicParams FallbackMusic;
     FallbackMusic.sFile = m_sLoopMusicPath;
