@@ -44,6 +44,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GALLIUM_DRIVER: llvmpipe
         run: |
           gh release download -R pal1000/mesa-dist-win -p "mesa3d-*-release-msvc.7z" -O mesa.7z
           7z x mesa.7z -omesa | Out-Null
