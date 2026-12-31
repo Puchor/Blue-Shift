@@ -1,10 +1,10 @@
 [Desktop Entry]
-Name=ITGmania
+Name=Blue Shift
 GenericName=Rhythm and dance game
-TryExec=/opt/itgmania/itgmania
-Exec=/opt/itgmania/itgmania
+TryExec=/opt/blueshift/blueshift
+Exec=/opt/blueshift/blueshift
 Terminal=false
-Icon=/opt/itgmania/Data/logo.svg
+Icon=/opt/blueshift/Data/logo.svg
 Type=Application
 Categories=Game;ArcadeGame
 Comment=A cross-platform rhythm video game.

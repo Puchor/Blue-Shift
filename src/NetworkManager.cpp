@@ -6,11 +6,11 @@
 #include <ixwebsocket/IXWebSocket.h>
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cstddef>
 #include <memory>
 #include <mutex>
-#include <chrono>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -46,8 +46,7 @@ Preference<std::string> NetworkManager::httpAllowHosts(
     "stepmaniaonline.net,*.stepmaniaonline.net,"
     "zenius-i-vanisher.com,*.zenius-i-vanisher.com,"
     "api.github.com,github.com,codeload.github.com,*.githubusercontent.com",
-    nullptr,
-    PreferenceType::Immutable);
+    nullptr, PreferenceType::Immutable);
 
 static const char* HttpErrorCodeNames[] = {
     "Blocked",
@@ -378,13 +377,14 @@ HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
       // These are 32 bit numbers, and packs can be larger than that. When the
       // size isn't known, they start over with every piece.
       const uint32_t added =
-          static_cast<uint32_t>(current) - static_cast<uint32_t>(std::max(
-                                               progress->current, 0));
+          static_cast<uint32_t>(current) -
+          static_cast<uint32_t>(std::max(progress->current, 0));
       progress->received += added < 0x80000000u ? added : current;
       progress->current = current;
       progress->lastData = now;
-      if (onProgress && (current == total || now - progress->lastReport >
-                                                 std::chrono::milliseconds(50))) {
+      if (onProgress &&
+          (current == total ||
+           now - progress->lastReport > std::chrono::milliseconds(50))) {
         progress->lastReport = now;
         return onProgress(progress->received, static_cast<uint32_t>(total));
       }
@@ -424,7 +424,8 @@ HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
                                                error;
                     FILEMAN->Remove(downloadFilename);
 
-                    // Whoever asked for the file has to know that it won't come.
+                    // Whoever asked for the file has to know that it won't
+                    // come.
                     if (args.onResponse) {
                       auto failed = std::make_shared<ix::HttpResponse>(
                           0, "", ix::HttpErrorCode::Cancelled,

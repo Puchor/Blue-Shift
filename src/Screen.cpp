@@ -352,8 +352,7 @@ bool Screen::PassInputToLua(const InputEventPlus& input) {
     lua_setfield(L, -2, "ago");
     lua_pushboolean(L, input.DeviceI.IsJoystick());
     lua_setfield(L, -2, "is_joystick");
-    lua_pushboolean(
-        L, INPUTMAPPER->IsGamepadDevice(input.DeviceI.device));
+    lua_pushboolean(L, INPUTMAPPER->IsGamepadDevice(input.DeviceI.device));
     lua_setfield(L, -2, "is_gamepad");
     lua_pushboolean(L, input.DeviceI.IsMouse());
     lua_setfield(L, -2, "is_mouse");

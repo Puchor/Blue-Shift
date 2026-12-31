@@ -727,7 +727,8 @@ void LowLevelWindow_X11::GetDisplaySpecs(DisplaySpecs& out) const {
   // Create a display spec for the entire X screen itself
   // First get current config
   Rotation curRotation;
-  XRRScreenConfiguration* screenConf = XRRGetScreenInfo(Dpy, DefaultRootWindow(Dpy));
+  XRRScreenConfiguration* screenConf =
+      XRRGetScreenInfo(Dpy, DefaultRootWindow(Dpy));
   const short curRate = XRRConfigCurrentRate(screenConf);
   SizeID curSizeId = XRRConfigCurrentConfiguration(screenConf, &curRotation);
   // curRotation does not factor into how we report supported XScreen sizes:
@@ -772,7 +773,8 @@ void LowLevelWindow_X11::GetDisplaySpecs(DisplaySpecs& out) const {
 
     // First, get the list of resolutions that'll be referenced (by RRMode) in
     // each OutputInfo
-    XRRScreenResources* scrRes = XRRGetScreenResources(Dpy, DefaultRootWindow(Dpy));
+    XRRScreenResources* scrRes =
+        XRRGetScreenResources(Dpy, DefaultRootWindow(Dpy));
     std::map<RRMode, DisplayMode> outputModes;
     for (int i = 0; i < scrRes->nmode; ++i) {
       const XRRModeInfo& mode = scrRes->modes[i];

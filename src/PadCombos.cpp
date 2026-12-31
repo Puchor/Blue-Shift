@@ -150,8 +150,7 @@ void Flush(PlayerState& state, const PadCombos::Sender& send) {
 
 bool PadCombos::Handle(const InputEventPlus& input, const Sender& send) {
   const Dir d = ToDir(input.MenuI);
-  if (d == NO_DIR || input.pn >= NUM_PLAYERS ||
-      !IsDancePad(input.DeviceI)) {
+  if (d == NO_DIR || input.pn >= NUM_PLAYERS || !IsDancePad(input.DeviceI)) {
     return false;
   }
 

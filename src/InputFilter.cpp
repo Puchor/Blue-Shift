@@ -488,8 +488,7 @@ class LunaInputFilter : public Luna<InputFilter> {
   static int GetMouseX(T* p, lua_State* L) {
     float fX = p->GetCursorX();
     // Scale input to the theme's dimensions
-    fX = SCALE(
-        fX, 0, GetWindowSize().x, SCREEN_LEFT, SCREEN_RIGHT);
+    fX = SCALE(fX, 0, GetWindowSize().x, SCREEN_LEFT, SCREEN_RIGHT);
     lua_pushnumber(L, fX);
     return 1;
   }

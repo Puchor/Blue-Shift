@@ -1,8 +1,8 @@
 #include "GraphicsWindow.h"
 
-#include <algorithm>
 #include <windows.h>
 
+#include <algorithm>
 #include <set>
 #include <string>
 

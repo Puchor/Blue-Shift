@@ -61,10 +61,11 @@ Thumbs.db
 !extern/ffmpeg-w32/*/*.dll
 
 # Linux General Files
+blueshift
 itgmania
-itgmania-debug
-itgmania-min-size
-itgmania-release-symbols
+blueshift-debug
+blueshift-min-size
+blueshift-release-symbols
 *.core
 
 # StepMania Specific

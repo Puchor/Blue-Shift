@@ -327,7 +327,7 @@ void ArchHooks::MountUserFilesystems(const std::string& sDirOfExecutable) {
    */
   const char* szHome = getenv("HOME");
   std::string sUserDataPath =
-      ssprintf("%s/.%s", szHome ? szHome : ".", "itgmania");
+      ssprintf("%s/.%s", szHome ? szHome : ".", "blueshift");
   FILEMAN->Mount("dir", sUserDataPath + "/Announcers", "/Announcers");
   FILEMAN->Mount("dir", sUserDataPath + "/BGAnimations", "/BGAnimations");
   FILEMAN->Mount(

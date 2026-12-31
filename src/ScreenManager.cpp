@@ -69,13 +69,12 @@
 
 #include "ActorUtil.h"
 #include "EnumHelper.h"
+#include "GameInput.h"
 #include "GameSoundManager.h"
 #include "InputEventPlus.h"
+#include "InputMapper.h"
 #include "LuaManager.h"
 #include "MessageManager.h"
-#include "GameInput.h"
-#include "InputMapper.h"
-#include "StepMania.h"
 #include "PlayerNumber.h"
 #include "Preference.h"
 #include "RageDisplay.h"
@@ -88,6 +87,7 @@
 #include "ScreenDimensions.h"
 #include "ScreenMessage.h"
 #include "SongManager.h"
+#include "StepMania.h"
 #include "ThemeManager.h"
 #include "global.h"
 

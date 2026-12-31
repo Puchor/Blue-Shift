@@ -1,19 +1,19 @@
 #include "RageFileManager.h"
 
 #include <algorithm>
-#include <thread>
-#include <functional>
 #include <atomic>
-#include <fstream>
-#include <filesystem>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <map>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -181,8 +181,8 @@ size_t zipWriteFile(
   return f->Write(pBuf, n);
 }
 
-/* Archives come from the internet. Refuse names that would end up outside of the
- * target directory. */
+/* Archives come from the internet. Refuse names that would end up outside of
+ * the target directory. */
 static bool IsSafeArchivePath(const std::string& sPath) {
   if (sPath.empty() || sPath.front() == '/' ||
       sPath.find(':') != std::string::npos) {

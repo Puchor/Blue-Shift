@@ -1,0 +1,80 @@
+on:
+  push:
+    branches: [blueshift]
+  workflow_dispatch:
+
+name: Blue Shift for Windows
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        uses: ./.github/actions/setup-env
+        with:
+          os: windows-2022
+          ccache: 'false'
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ env.CMAKE_FLAGS }}
+          cmake --build build --config Release --parallel
+
+      - name: Make a folder that runs from anywhere
+        shell: bash
+        run: |
+          cmake --install build --config Release --prefix "dist/Blue Shift"
+          touch "dist/Blue Shift/portable.ini"
+          ls -la "dist/Blue Shift" "dist/Blue Shift/Program"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Blue-Shift-Windows
+          path: dist
+
+      # The machine has no graphics card, so draw with the processor.
+      - name: Start it on a real Windows
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R pal1000/mesa-dist-win -p "mesa3d-*-release-msvc.7z" -O mesa.7z
+          7z x mesa.7z -omesa | Out-Null
+          Copy-Item -Recurse "dist/Blue Shift" test
+          Copy-Item mesa/x64/opengl32.dll, mesa/x64/libgallium_wgl.dll test/Program/
+          New-Item -ItemType Directory shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$PWD/shots/$name.png")
+          }
+          $failed = $false
+          foreach ($mode in "borderless", "windowed", "fullscreen") {
+            New-Item -ItemType Directory -Force test/Save | Out-Null
+            $w = [int]($mode -eq "windowed"); $f = [int]($mode -ne "fullscreen")
+            Set-Content test/Save/Preferences.ini "[Options]`nWindowed=$w`nFullscreenIsBorderlessWindow=$f`nVideoRenderers=opengl`nSoundDrivers=Null"
+            $p = Start-Process test/Program/BlueShift.exe -PassThru
+            Start-Sleep 25
+            Shot $mode
+            if ($p.HasExited) { Write-Host "::error::$mode closed by itself, code $($p.ExitCode)"; $failed = $true }
+            else { $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { Write-Host "::warning::$mode did not close in time"; $p.Kill() } }
+            Copy-Item test/Logs/log.txt "shots/$mode-log.txt" -ErrorAction SilentlyContinue
+            Copy-Item test/Logs/crashinfo*.txt shots/ -ErrorAction SilentlyContinue
+            Remove-Item -Recurse -Force test/Save
+          }
+          if ($failed) { exit 1 }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-test
+          path: shots

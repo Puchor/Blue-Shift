@@ -1074,8 +1074,7 @@ void InputMapper::UpdateTempDItoGI() {
 
     g_Gamepads.insert(device.id);
 
-    const GameController gc =
-        (GameController)(iGamepad % NUM_GameController);
+    const GameController gc = (GameController)(iGamepad % NUM_GameController);
     iGamepad++;
 
     std::vector<std::pair<DeviceButton, GameButton>> vButtons;
