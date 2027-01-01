@@ -149,6 +149,11 @@ jobs:
           if ($text -notmatch "web \| 200 \| nil \| \d+ \| true") { $bad += "download from the internet" }
           if ((Get-ChildItem -Recurse test/Themes/Web -Filter metrics.ini -ErrorAction SilentlyContinue).Count -lt 1) { $bad += "unpacking a download" }
           if ($text -notmatch "WINTEST song \| done" -or (Get-Item -LiteralPath "test/Songs/One song/Second 曲/music.ogg" -ErrorAction SilentlyContinue).Length -ne 1000000 -or (Test-Path "test/Songs/One song/First")) { $bad += "one song out of a pack" }
+          if ($text -notmatch "look \| list \| true \| 6 \| Pack/Second 曲/song.sm") { $bad += "list of the songs in a pack" }
+          if ($text -notmatch "look \| #TITLE:Second曲;#ARTIST:Nobody;") { $bad += "one file in a pack" }
+          if ($text -notmatch "look \| moved \| http://127.0.0.1:8123/pack.zip\?x=1") { $bad += "a link that leads somewhere else" }
+          if ($text -notmatch "look \| page" -or $text -notmatch "look refused \| false") { $bad += "looking at pages and at sites that aren't allowed" }
+          if ($text -notmatch "by folder \| done" -or (Get-Item -LiteralPath "test/Songs/By folder/First/music.ogg" -ErrorAction SilentlyContinue).Length -ne 1000000) { $bad += "one folder out of a pack" }
           $down = ([regex]::Matches($text, "pressed \| \S*mousewheel down")).Count; $up = ([regex]::Matches($text, "pressed \| \S*mousewheel up")).Count
           Write-Host "wheel: $down down, $up up"
           if ($down -ne 2 -or $up -ne 3) { $bad += "mouse wheel with small steps" }

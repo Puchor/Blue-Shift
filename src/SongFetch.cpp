@@ -4,8 +4,10 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -32,6 +34,8 @@ namespace {
 constexpr std::uint64_t kTailBytes = 128 * 1024;
 constexpr std::uint64_t kSmallPiece = 64 * 1024;
 constexpr std::uint64_t kLargestSong = 1024ull * 1024 * 1024;
+// A song file that is read to show what is in it.
+constexpr std::uint64_t kLargestText = 8 * 1024 * 1024;
 // Every request is work for the site. When it takes more than this to find a
 // song, the whole pack is the better way.
 constexpr int kMostRequests = 90;
@@ -39,7 +43,7 @@ constexpr int kMostRequests = 90;
 constexpr std::uint64_t kSmallGap = 256 * 1024;
 
 struct Job {
-  std::string sUrl, sTitle, sArtist, sTarget;
+  std::string sUrl, sTitle, sArtist, sTarget, sFolder;
 };
 
 std::thread g_Thread;
@@ -54,18 +58,87 @@ void SetInfo(const std::string& s) {
   g_sInfo = s;
 }
 
-enum class Result { Ok, NoRanges, Error, Cancelled };
+enum class Result {
+  Ok,
+  /** @brief The site only sends the whole file. */
+  NoRanges,
+  /** @brief A web page, and not a file. */
+  Page,
+  /** @brief It is somewhere else, see GetMovedTo. */
+  Moved,
+  Error,
+  Cancelled,
+};
+
+std::string Lower(std::string s) {
+  for (char& c : s) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return s;
+}
+
+/* Where "Location: sTo" on the page sFrom leads. */
+std::string ResolveLocation(const std::string& sFrom, const std::string& sTo) {
+  const std::string sStart = Lower(sTo.substr(0, 8));
+  if (sStart == "https://" || sStart.compare(0, 7, "http://") == 0) {
+    return sTo;
+  }
+  const size_t iHost = sFrom.find("://");
+  if (sTo.empty() || iHost == std::string::npos) {
+    return std::string();
+  }
+  if (sTo.compare(0, 2, "//") == 0) {
+    return sFrom.substr(0, iHost + 1) + sTo;
+  }
+  // Another kind of address, such as "intent:".
+  const size_t iColon = sTo.find(':');
+  if (iColon != std::string::npos && iColon < sTo.find_first_of("/?#")) {
+    return std::string();
+  }
+  const size_t iPath =
+      std::min(sFrom.find_first_of("/?#", iHost + 3), sFrom.size());
+  if (sTo[0] == '/') {
+    return sFrom.substr(0, iPath) + sTo;
+  }
+  const size_t iEnd = std::min(sFrom.find_first_of("?#", iPath), sFrom.size());
+  if (sTo[0] == '?') {
+    return sFrom.substr(0, iEnd) + sTo;
+  }
+  const size_t iSlash = sFrom.rfind('/', iEnd == 0 ? 0 : iEnd - 1);
+  if (iSlash == std::string::npos || iSlash < iPath) {
+    return sFrom.substr(0, iPath) + "/" + sTo;
+  }
+  return sFrom.substr(0, iSlash + 1) + sTo;
+}
 
 /* A file on a site, of which only some pieces are here. */
 class RemoteFile {
  public:
-  explicit RemoteFile(const std::string& sUrl) : m_sUrl(sUrl), m_Client(false) {
+  /* pGot counts the bytes of a fetch that shows its progress. */
+  RemoteFile(
+      const std::string& sUrl, const std::atomic<bool>& bCancel,
+      std::atomic<std::uint64_t>* pGot, bool bFollow)
+      : m_sUrl(sUrl),
+        m_Client(false),
+        m_bCancel(bCancel),
+        m_pGot(pGot),
+        m_bFollow(bFollow) {
     NETWORK->SetUpClient(m_Client);
   }
 
   /* Get the last bytes, and find out how large the file is. */
   Result Open() {
-    return Request("bytes=-" + std::to_string(kTailBytes), kTailBytes, false);
+    const Result result =
+        Request("bytes=-" + std::to_string(kTailBytes), kTailBytes, false);
+    if (result != Result::NoRanges) {
+      return result;
+    }
+    // Some sites can't count from the end.
+    if (Request("bytes=0-0", 1, false) != Result::Ok) {
+      return m_LastResult == Result::Cancelled ? m_LastResult
+                                               : (m_LastResult = result);
+    }
+    return Fetch(m_iSize - std::min(m_iSize, kTailBytes), kTailBytes, false);
   }
 
   Result Fetch(std::uint64_t iFrom, std::uint64_t iBytes, bool bShowProgress) {
@@ -83,6 +156,12 @@ class RemoteFile {
   Result GetLastResult() const { return m_LastResult; }
   const std::string& GetError() const { return m_sError; }
   int GetNumRequests() const { return m_iRequests; }
+  void ForgetNumRequests() { m_iRequests = 0; }
+  const std::string& GetMovedTo() const { return m_sMovedTo; }
+  /* What the site said about the whole file, when it can't send parts. */
+  std::uint64_t GetWholeSize() const { return m_iWholeSize; }
+  /* What was read can be fetched again. */
+  void DropPieces() { m_Pieces.clear(); }
   /* From now on, everything has to be here already. */
   void SetOffline() { m_bOffline = true; }
 
@@ -133,12 +212,14 @@ class RemoteFile {
       const std::string& sRange, std::uint64_t iExpected, bool bShowProgress) {
     for (int iTry = 0;; ++iTry) {
       m_LastResult = RequestOnce(sRange, iExpected, bShowProgress);
-      if (m_LastResult != Result::Error || iTry == 2 || g_bCancel) {
+      if (m_LastResult != Result::Error || iTry == 2 || m_bCancel || m_bGone) {
         break;
       }
-      std::this_thread::sleep_for(std::chrono::milliseconds(700 * (iTry + 1)));
+      for (int i = 0; i < 7 * (iTry + 1) && !m_bCancel; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      }
     }
-    return g_bCancel ? (m_LastResult = Result::Cancelled) : m_LastResult;
+    return m_bCancel ? (m_LastResult = Result::Cancelled) : m_LastResult;
   }
 
   Result RequestOnce(
@@ -148,17 +229,18 @@ class RemoteFile {
     args->compress = false;
     args->connectTimeout = 20;
     args->transferTimeout = 3600;
+    args->followRedirects = m_bFollow;
     args->extraHeaders["User-Agent"] = NETWORK->GetUserAgent();
     args->extraHeaders["Range"] = sRange;
 
     std::string sBody;
     bool bTooMuch = false;
-    const std::uint64_t iGotBefore = g_iGot;
+    const std::uint64_t iGotBefore = bShowProgress ? m_pGot->load() : 0;
     ix::HttpRequestArgs* pArgs = args.get();
     args->onChunkCallback = [&, pArgs](const std::string& sData) {
       sBody += sData;
       if (bShowProgress) {
-        g_iGot = iGotBefore + sBody.size();
+        *m_pGot = iGotBefore + sBody.size();
       }
       // A site that can't send parts begins to send everything.
       if (sBody.size() > iExpected) {
@@ -183,10 +265,10 @@ class RemoteFile {
         bTooMuch = true;
         pArgs->cancel = true;
       }
-      if (g_bCancel) {
+      if (m_bCancel) {
         pArgs->cancel = true;
       }
-      return !g_bCancel && !bTooMuch;
+      return !m_bCancel && !bTooMuch;
     };
 
     const ix::HttpResponsePtr response =
@@ -194,18 +276,52 @@ class RemoteFile {
     const auto Fail = [&](const std::string& s) {
       m_sError = s;
       if (bShowProgress) {
-        g_iGot = iGotBefore;
+        *m_pGot = iGotBefore;
       }
       return Result::Error;
     };
-    if (g_bCancel) {
+    if (m_bCancel) {
       return Result::Cancelled;
     }
-    if (bTooMuch || response->statusCode == 200 ||
-        response->statusCode == 416) {
+    const auto GetHeader = [&](const char* szName) {
+      const auto it = response->headers.find(szName);
+      return it == response->headers.end() ? std::string() : it->second;
+    };
+    const int iStatus = response->statusCode;
+    if (!m_bFollow && iStatus >= 301 && iStatus <= 308 && iStatus != 304) {
+      m_sMovedTo = ResolveLocation(m_sUrl, GetHeader("Location"));
+      if (!m_sMovedTo.empty()) {
+        return Result::Moved;
+      }
+      m_bGone = true;
+      return Fail("status " + std::to_string(iStatus));
+    }
+    if (iStatus == 200 || iStatus == 206) {
+      if (Lower(GetHeader("Content-Type")).find("text/html") !=
+          std::string::npos) {
+        return Result::Page;
+      }
+    }
+    if (bTooMuch || iStatus == 200 || iStatus == 416) {
+      const std::uint64_t iWhole =
+          std::strtoull(GetHeader("Content-Length").c_str(), nullptr, 10);
+      if (iStatus == 200) {
+        m_iWholeSize = iWhole;
+        // So small that it came as a whole.
+        if (!bTooMuch && response->errorCode == ix::HttpErrorCode::Ok &&
+            m_iSize == 0 && !sBody.empty() &&
+            (iWhole == 0 || iWhole == sBody.size())) {
+          m_iSize = sBody.size();
+          m_Pieces[0] = std::move(sBody);
+          return Result::Ok;
+        }
+      }
       return Result::NoRanges;
     }
-    if (response->statusCode != 206) {
+    if (iStatus != 206) {
+      // Asking again doesn't help.
+      m_bGone = iStatus == 401 || iStatus == 403 || iStatus == 404 ||
+                iStatus == 410 || iStatus == 429;
       return Fail(
           response->statusCode > 0
               ? "status " + std::to_string(response->statusCode)
@@ -232,12 +348,22 @@ class RemoteFile {
       return Fail("the file changed");
     }
     m_iSize = iSize;
-    m_Pieces[iFrom] = std::move(sBody);
+    // In a small file, a longer piece that starts here can be there already.
+    std::string& sPiece = m_Pieces[iFrom];
+    if (sBody.size() > sPiece.size()) {
+      sPiece = std::move(sBody);
+    }
     return Result::Ok;
   }
 
   std::string m_sUrl;
   ix::HttpClient m_Client;
+  const std::atomic<bool>& m_bCancel;
+  std::atomic<std::uint64_t>* const m_pGot;
+  const bool m_bFollow;
+  bool m_bGone = false;
+  std::string m_sMovedTo;
+  std::uint64_t m_iWholeSize = 0;
   std::map<std::uint64_t, std::string> m_Pieces;
   std::uint64_t m_iSize = 0;
   int m_iRequests = 0;
@@ -284,18 +410,24 @@ struct Candidate {
   int iRank;
 };
 
-std::string Lower(std::string s) {
-  for (char& c : s) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  }
-  return s;
-}
-
 /* The folder of the song, with a slash at the end. Empty if it isn't found. */
 std::string FindSong(
     mz_zip_archive& zip, const RemoteFile& file,
     const std::vector<Entry>& vEntries, const Job& job) {
+  if (!job.sFolder.empty()) {
+    const bool bThere =
+        std::any_of(vEntries.begin(), vEntries.end(), [&](const Entry& e) {
+          return e.sName.compare(0, job.sFolder.size(), job.sFolder) == 0;
+        });
+    return bThere ? job.sFolder : std::string();
+  }
   const std::string sTitle = Plain(job.sTitle), sArtist = Plain(job.sArtist);
+  // The site cuts long titles off: "A very long ti..."
+  const bool bCut = job.sTitle.size() > 60 &&
+                    job.sTitle.compare(job.sTitle.size() - 3, 3, "...") == 0;
+  const auto IsTitle = [&](const std::string& s) {
+    return s == sTitle || (bCut && s.compare(0, sTitle.size(), sTitle) == 0);
+  };
   std::map<std::string, Candidate> byDir;
   for (const Entry& e : vEntries) {
     const size_t iDot = e.sName.rfind('.'), iSlash = e.sName.rfind('/');
@@ -365,7 +497,7 @@ std::string FindSong(
     }
     sText.resize(std::min<size_t>(sText.size(), 20000));
     const std::string sHere = Plain(GetTag(sText, "TITLE"));
-    if (sHere != sTitle && sHere + Plain(GetTag(sText, "SUBTITLE")) != sTitle) {
+    if (!IsTitle(sHere) && !IsTitle(sHere + Plain(GetTag(sText, "SUBTITLE")))) {
       continue;
     }
     if (sArtist.empty() || Plain(GetTag(sText, "ARTIST")) == sArtist) {
@@ -476,7 +608,7 @@ State FetchWithZip(RemoteFile& file, mz_zip_archive& zip, const Job& job) {
 }
 
 State Fetch(const Job& job) {
-  RemoteFile file(job.sUrl);
+  RemoteFile file(job.sUrl, g_bCancel, &g_iGot, true);
   if (file.Open() != Result::Ok) {
     return FromResult(file);
   }
@@ -491,11 +623,213 @@ State Fetch(const Job& job) {
   mz_zip_reader_end(&zip);
   return ret;
 }
+
+/* Looks at files on sites: what is in this zip file, and what does one of its
+ * files say? Only the last question counts, as players move on quickly. */
+class Looker {
+ public:
+  struct Answer {
+    std::string sState = "idle", sInfo;
+    std::uint64_t iSize = 0;
+    std::vector<std::string> vNames;
+    std::string sText;
+  };
+
+  void Ask(const std::string& sUrl, const std::string& sFile) {
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_Question = {sUrl, sFile};
+    m_bWaiting = true;
+    m_bCancel = true;
+    m_Answer = Answer();
+    m_Answer.sState = "running";
+    if (!m_Thread.joinable()) {
+      m_bQuit = false;
+      m_Thread = std::thread([this]() { Run(); });
+    }
+    m_Wake.notify_one();
+  }
+
+  void Stop() {
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_bWaiting = false;
+    m_bCancel = true;
+    m_Answer = Answer();
+  }
+
+  Answer Get() {
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    return m_Answer;
+  }
+
+  std::string GetState() {
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    return m_Answer.sState;
+  }
+
+  void Shutdown() {
+    {
+      std::lock_guard<std::mutex> lock(m_Mutex);
+      m_bQuit = true;
+      m_bCancel = true;
+      m_Wake.notify_one();
+    }
+    if (m_Thread.joinable()) {
+      m_Thread.join();
+    }
+  }
+
+ private:
+  struct Question {
+    std::string sUrl, sFile;
+  };
+
+  void Run() {
+    while (true) {
+      Question q;
+      {
+        std::unique_lock<std::mutex> lock(m_Mutex);
+        m_Wake.wait(lock, [this]() { return m_bQuit || m_bWaiting; });
+        if (m_bQuit) {
+          break;
+        }
+        q = m_Question;
+        m_bWaiting = false;
+        m_bCancel = false;
+      }
+      Answer answer = Find(q);
+      std::lock_guard<std::mutex> lock(m_Mutex);
+      // Stopped, or asked something else in the meantime.
+      if (!m_bCancel) {
+        m_Answer = std::move(answer);
+      }
+    }
+    Close();
+  }
+
+  void Close() {
+    if (m_pFile != nullptr) {
+      mz_zip_reader_end(&m_Zip);
+      m_pFile.reset();
+    }
+    m_sUrl.clear();
+    m_Files.clear();
+  }
+
+  static Answer Because(const RemoteFile& file) {
+    Answer a;
+    switch (file.GetLastResult()) {
+      case Result::NoRanges:
+        a.sState = "whole";
+        a.iSize = file.GetWholeSize();
+        break;
+      case Result::Page:
+        a.sState = "page";
+        break;
+      case Result::Moved:
+        a.sState = "moved";
+        a.sInfo = file.GetMovedTo();
+        break;
+      case Result::Cancelled:
+        a.sState = "idle";
+        break;
+      case Result::Error:
+        a.sState = "failed";
+        a.sInfo = file.GetError();
+        break;
+      case Result::Ok:
+        a.sState = "notzip";
+        a.iSize = file.GetSize();
+        break;
+    }
+    return a;
+  }
+
+  Answer Find(const Question& q) {
+    if (q.sUrl != m_sUrl) {
+      Close();
+      auto pFile =
+          std::make_unique<RemoteFile>(q.sUrl, m_bCancel, nullptr, false);
+      if (pFile->Open() != Result::Ok) {
+        return Because(*pFile);
+      }
+      m_Zip = {};
+      m_Zip.m_pRead = RemoteFile::Read;
+      m_Zip.m_pIO_opaque = pFile.get();
+      if (!mz_zip_reader_init(&m_Zip, pFile->GetSize(), 0)) {
+        mz_zip_reader_end(&m_Zip);
+        return Because(*pFile);
+      }
+      m_pFile = std::move(pFile);
+      m_sUrl = q.sUrl;
+      for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&m_Zip); ++i) {
+        mz_zip_archive_file_stat info;
+        if (mz_zip_reader_file_stat(&m_Zip, i, &info) && !info.m_is_directory) {
+          std::string sName(info.m_filename);
+          std::replace(sName.begin(), sName.end(), '\\', '/');
+          m_Files.emplace_back(sName, i);
+        }
+      }
+    }
+    Answer a;
+    a.iSize = m_pFile->GetSize();
+    if (q.sFile.empty()) {
+      a.sState = "list";
+      for (const auto& file : m_Files) {
+        a.vNames.push_back(file.first);
+      }
+      return a;
+    }
+    m_pFile->ForgetNumRequests();
+    for (const auto& file : m_Files) {
+      if (file.first != q.sFile) {
+        continue;
+      }
+      mz_zip_archive_file_stat info;
+      if (!mz_zip_reader_file_stat(&m_Zip, file.second, &info) ||
+          info.m_uncomp_size > kLargestText) {
+        break;
+      }
+      a.sText.resize(static_cast<size_t>(info.m_uncomp_size));
+      if (a.sText.empty() ||
+          mz_zip_reader_extract_to_mem(
+              &m_Zip, file.second, a.sText.data(), a.sText.size(), 0)) {
+        a.sState = "text";
+        // Players look at many songs of a large pack.
+        m_pFile->DropPieces();
+        return a;
+      }
+      break;
+    }
+    a.sText.clear();
+    a.sState = "failed";
+    a.sInfo = "unreadable";
+    m_pFile->DropPieces();
+    return a;
+  }
+
+  std::mutex m_Mutex;
+  std::condition_variable m_Wake;
+  std::thread m_Thread;
+  std::atomic<bool> m_bCancel{false};
+  bool m_bQuit = false, m_bWaiting = false;
+  Question m_Question;
+  Answer m_Answer;
+
+  // Only for the thread
+  std::string m_sUrl;
+  std::unique_ptr<RemoteFile> m_pFile;
+  mz_zip_archive m_Zip = {};
+  std::vector<std::pair<std::string, mz_uint>> m_Files;
+};
+
+// One for the player who looks around, and one for the downloads.
+Looker g_Lookers[2];
 }  // namespace
 
 bool SongFetch::Start(
     const std::string& sUrl, const std::string& sTitle,
-    const std::string& sArtist, const std::string& sTarget) {
+    const std::string& sArtist, const std::string& sTarget,
+    const std::string& sFolder) {
   if (g_State == State::Running || NETWORK == nullptr ||
       !NETWORK->IsUrlAllowed(sUrl)) {
     return false;
@@ -508,10 +842,11 @@ bool SongFetch::Start(
   g_iTotal = 0;
   SetInfo(std::string());
   g_State = State::Running;
-  g_Thread = std::thread([job = Job{sUrl, sTitle, sArtist, sTarget}]() {
-    const State result = Fetch(job);
-    g_State = g_bCancel ? State::Cancelled : result;
-  });
+  g_Thread =
+      std::thread([job = Job{sUrl, sTitle, sArtist, sTarget, sFolder}]() {
+        const State result = Fetch(job);
+        g_State = g_bCancel ? State::Cancelled : result;
+      });
   return true;
 }
 
@@ -522,13 +857,19 @@ void SongFetch::Shutdown() {
   if (g_Thread.joinable()) {
     g_Thread.join();
   }
+  for (Looker& looker : g_Lookers) {
+    looker.Shutdown();
+  }
 }
 
 // lua start
 namespace {
-// Start(url, title, artist, "/Songs/Some pack") -> false if it can't
+// Start(url, title, artist, "/Songs/Some pack"[, "Folder/in/the zip/"]) ->
+// false if it can't
 int Start(lua_State* L) {
-  lua_pushboolean(L, SongFetch::Start(SArg(1), SArg(2), SArg(3), SArg(4)));
+  lua_pushboolean(
+      L, SongFetch::Start(
+             SArg(1), SArg(2), SArg(3), SArg(4), luaL_optstring(L, 5, "")));
   return 1;
 }
 int Cancel(lua_State* /* L */) {
@@ -547,11 +888,64 @@ int GetStatus(lua_State* L) {
   return 4;
 }
 
-const luaL_Reg SongFetchTable[] = {
-    LIST_METHOD(Start),
-    LIST_METHOD(Cancel),
-    LIST_METHOD(GetStatus),
-    {nullptr, nullptr}};
+Looker& GetLooker(lua_State* L) {
+  const int i = IArg(1);
+  if (i < 1 || i > 2) {
+    luaL_error(L, "there are only 1 and 2");
+  }
+  return g_Lookers[i == 2 ? 1 : 0];
+}
+// Look(1 or 2, url[, file in the zip]) -> false if this site isn't allowed.
+// Replaces what this one was looking for before.
+int Look(lua_State* L) {
+  Looker& looker = GetLooker(L);
+  const std::string sUrl = SArg(2), sFile = luaL_optstring(L, 3, "");
+  const bool bAllowed = NETWORK != nullptr && NETWORK->IsUrlAllowed(sUrl);
+  if (bAllowed) {
+    looker.Ask(sUrl, sFile);
+  }
+  lua_pushboolean(L, bAllowed);
+  return 1;
+}
+int StopLook(lua_State* L) {
+  GetLooker(L).Stop();
+  return 0;
+}
+// GetLook(1 or 2) -> state, info, size, data
+//   "idle"    "running"
+//   "moved"   info: where to. It isn't followed, so that Lua can have a look.
+//   "list"    size: of the zip file, data: names of all files
+//   "text"    data: what is in the file
+//   "whole"   the site can only send the whole file, size: how much, or 0
+//   "page"    it is a web page        "notzip"  it is another kind of file
+//   "failed"  info: why
+int GetLook(lua_State* L) {
+  Looker& looker = GetLooker(L);
+  const std::string sState = looker.GetState();
+  if (sState == "idle" || sState == "running") {
+    lua_pushstring(L, sState.c_str());
+    return 1;
+  }
+  const Looker::Answer a = looker.Get();
+  lua_pushstring(L, a.sState.c_str());
+  lua_pushstring(L, a.sInfo.c_str());
+  lua_pushnumber(L, static_cast<lua_Number>(a.iSize));
+  if (a.sState == "list") {
+    lua_createtable(L, static_cast<int>(a.vNames.size()), 0);
+    for (size_t i = 0; i < a.vNames.size(); ++i) {
+      lua_pushlstring(L, a.vNames[i].data(), a.vNames[i].size());
+      lua_rawseti(L, -2, static_cast<int>(i) + 1);
+    }
+  } else {
+    lua_pushlstring(L, a.sText.data(), a.sText.size());
+  }
+  return 4;
+}
+
+const luaL_Reg SongFetchTable[] = {LIST_METHOD(Start),     LIST_METHOD(Cancel),
+                                   LIST_METHOD(GetStatus), LIST_METHOD(Look),
+                                   LIST_METHOD(StopLook),  LIST_METHOD(GetLook),
+                                   {nullptr, nullptr}};
 }  // namespace
 
 LUA_REGISTER_NAMESPACE(SongFetch)

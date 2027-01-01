@@ -23,10 +23,13 @@ enum class State {
 
 /**
  * @brief Starts getting a song. False if another one is still running.
- * @param sTarget the folder that gets the folder of the song */
+ * @param sTarget the folder that gets the folder of the song
+ * @param sFolder the folder in the zip file, if it is known, with a slash at
+ * the end. The title and the artist don't matter then. */
 bool Start(
     const std::string& sUrl, const std::string& sTitle,
-    const std::string& sArtist, const std::string& sTarget);
+    const std::string& sArtist, const std::string& sTarget,
+    const std::string& sFolder = std::string());
 void Cancel();
 /** @brief Cancel, and wait until the thread is gone. */
 void Shutdown();

@@ -45,7 +45,16 @@ static const char* const DEFAULT_HOSTS =
     "stepmaniaonline.net,*.stepmaniaonline.net,"
     "zenius-i-vanisher.com,*.zenius-i-vanisher.com,duckduckgo.com,"
     "musicbrainz.org,"
-    "api.github.com,github.com,codeload.github.com,*.githubusercontent.com";
+    "api.github.com,github.com,codeload.github.com,*.githubusercontent.com,"
+    // The list of packs on itgpacks.com, and where most of them are
+    "itgpacks.com,docs.google.com,drive.google.com,"
+    "drive.usercontent.google.com,*.dropbox.com,*.dropboxusercontent.com,"
+    "bit.ly,tinyurl.com,nnty.fun,omid.gg,snap.gg,zaneis.moe,"
+    "staminanation.com,sims.globalnamespace.dev,download.clubfantastic.dance,"
+    "bkirz-smh-3.s3.amazonaws.com,bkirz-smh-4.s3.amazonaws.com,"
+    // These only open in a web browser
+    "mega.nz,www.mediafire.com,1drv.ms,linktr.ee,fra.xtil.net,"
+    "*.smrequests.com";
 // What earlier versions wrote into the settings of players who never touched
 // this.
 static const char* const OLD_DEFAULT_HOSTS[] = {
@@ -53,6 +62,11 @@ static const char* const OLD_DEFAULT_HOSTS[] = {
     "*.groovestats.com,*.itgmania.com,"
     "stepmaniaonline.net,*.stepmaniaonline.net,"
     "zenius-i-vanisher.com,*.zenius-i-vanisher.com,"
+    "api.github.com,github.com,codeload.github.com,*.githubusercontent.com",
+    "*.groovestats.com,*.itgmania.com,"
+    "stepmaniaonline.net,*.stepmaniaonline.net,"
+    "zenius-i-vanisher.com,*.zenius-i-vanisher.com,duckduckgo.com,"
+    "musicbrainz.org,"
     "api.github.com,github.com,codeload.github.com,*.githubusercontent.com",
 };
 Preference<std::string> NetworkManager::httpAllowHosts(
